@@ -49,10 +49,11 @@ namespace Ck
 
     COCKTAIL_DEFINE_LOG_CATEGORY(RenderQueueLogCategory);
 
-    RenderQueue::RenderQueue(SharedPtr<MaterialProgramManager> materialProgramManager, BlendingMode blendingMode) :
-        mBlendingMode(blendingMode)
+    RenderQueue::RenderQueue(SharedPtr<MaterialProgramManager> materialProgramManager, RenderPass::Mode renderPassMode, BlendingMode blendingMode) :
+        mBlendingMode(blendingMode),
+        mMaterialProgramSet(materialProgramManager, renderPassMode)
     {
-        mMaterialProgramSet = MakeShared<MaterialProgramSet>(materialProgramManager);
+        /// Nothing
     }
 
     void RenderQueue::PushCustom(const CustomRecordInfo& recordInfo, Uint64 sortingKey)
@@ -122,7 +123,7 @@ namespace Ck
     MaterialProgramVariant* RenderQueue::FindMaterialProgramVariant(RenderableType renderable, Material::ShadingMode shadingMode, Flags<VertexAttributeSemantic> vertexAttributes,
                                                                     Flags<Material::TextureType> materialTextures) const
     {
-        MaterialProgram* materialProgram = mMaterialProgramSet->GetMaterialProgram(renderable, shadingMode);
+        MaterialProgram* materialProgram = mMaterialProgramSet.GetMaterialProgram(renderable, shadingMode);
         if (!materialProgram)
         {
             CK_LOG(RenderQueueLogCategory, LogLevel::Error, CK_TEXT("No MaterialProgram found for renderable %s in shading mode %s"), renderable, shadingMode);

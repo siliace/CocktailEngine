@@ -123,7 +123,7 @@ namespace Ck
         }
         else
         {
-            drawContext.Draw(commandList, mRecordInfo.Count, 1, mRecordInfo.FirstIndex, 0);
+            drawContext.Draw(commandList, mRecordInfo.Count, 1, mRecordInfo.FirstVertex, 0);
         }
 
         drawContext.EnableVertexBindings(commandList, 0, mRecordInfo.VertexBufferCount, false);

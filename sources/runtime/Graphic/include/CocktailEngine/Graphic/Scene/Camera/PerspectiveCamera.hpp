@@ -60,6 +60,13 @@ namespace Ck
         void SetAspectRatio(float aspectRatio);
 
         /**
+         * \brief Get the near and far clipping distances of the camera
+         *
+         * \return The z bounds (near in X, far in Y)
+         */
+        Vector2<float> GetZBounds() const override;
+
+        /**
          * \brief
          * \return
          */

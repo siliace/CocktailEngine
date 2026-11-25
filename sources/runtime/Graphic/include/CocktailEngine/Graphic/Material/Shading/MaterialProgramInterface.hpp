@@ -62,7 +62,17 @@ namespace Ck
 
         static constexpr BindingSlot CameraInfo = 0; /*!< Slot containing camera matrices and parameters */
         static constexpr BindingSlot Lights = 1; /*!< Slot containing light data */
+        static constexpr BindingSlot ShadowInfo = 2; /*!< Slot containing cascaded shadow map matrices and split distances */
+        static constexpr BindingSlot ShadowMaps = 3; /*!< Slot containing the cascaded shadow map depth textures (array of sampler2D) */
     };
+
+    /**
+     * \brief Maximum number of shadow cascades supported by the engine
+     *
+     * This value is shared between the CPU-side ShadowRenderPass and the GLSL shaders
+     * (it must match the COCKTAIL_SHADOW_MAX_CASCADES macro used in the shaders).
+     */
+    static constexpr unsigned int MaxShadowCascadeCount = 4;
 
     /**
      * \brief Binding slots for the material domain

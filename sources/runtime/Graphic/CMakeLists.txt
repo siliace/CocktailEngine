@@ -322,6 +322,30 @@ ck_add_shader(
     MACRO COCKTAIL_VERTEX_HAS_UV COCKTAIL_MATERIAL_HAS_BASECOLOR_TEXTURE COCKTAIL_MATERIAL_HAS_ALPHA_TEXTURE
 )
 
+ck_add_shader(
+	OUTPUT shaders/mesh/lit/shadow_basic/basic.vert.spv
+	TYPE vert
+	FILE shaders/mesh/lit/shadow_mesh.vert
+)
+
+ck_add_shader(
+	OUTPUT shaders/mesh/lit/shadow_instanced/instanced.vert.spv
+	TYPE vert
+	FILE shaders/mesh/lit/shadow_instanced_mesh.vert
+)
+
+ck_add_shader(
+	OUTPUT shaders/mesh/unlit/shadow_basic/basic.vert.spv
+	TYPE vert
+	FILE shaders/mesh/unlit/shadow_mesh.vert
+)
+
+ck_add_shader(
+	OUTPUT shaders/mesh/unlit/shadow_instanced/instanced.vert.spv
+	TYPE vert
+	FILE shaders/mesh/unlit/shadow_instanced_mesh.vert
+)
+
 target_compile_definitions(
 	CocktailEngine-Graphic
 	PRIVATE TINYGLTF_NO_STB_IMAGE TINYGLTF_NO_STB_IMAGE_WRITE

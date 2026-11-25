@@ -132,7 +132,6 @@ namespace Ck::Vulkan
         switch (programType)
         {
             case Renderer::ShaderProgramType::Graphic: return VK_PIPELINE_BIND_POINT_GRAPHICS;
-
             case Renderer::ShaderProgramType::Compute: return VK_PIPELINE_BIND_POINT_COMPUTE;
         }
 

@@ -74,7 +74,8 @@ namespace Ck
             Dxt1, /*!< DXT1 compression */
             AlphaDxt1, /*!< DXT1 compression with alpha */
             Dxt3, /*!< DXT3 compression */
-            Dxt5 /*!< DXT5 compression */
+            Dxt5, /*!< DXT5 compression */
+            BC7,
         };
 
         /**

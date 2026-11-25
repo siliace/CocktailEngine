@@ -1,62 +1,51 @@
 #include <CocktailEngine/Graphic/Rendering/Lighting/DefaultLightCollector.hpp>
 #include <CocktailEngine/Graphic/Rendering/Pass/ForwardRenderPass.hpp>
+#include <CocktailEngine/Graphic/Rendering/Pass/ShadowRenderPass.hpp>
 #include <CocktailEngine/Graphic/Rendering/Pipeline/ForwardRenderPipeline.hpp>
-#include <CocktailEngine/Graphic/Rendering/Queue/RecordDrawContext.hpp>
-#include <CocktailEngine/Graphic/Rendering/Viewport.hpp>
-#include <CocktailEngine/Graphic/Scene/SceneView.hpp>
+#include <CocktailEngine/Graphic/Rendering/Pipeline/RenderPipelineInstance.hpp>
 
 namespace Ck
 {
-    ForwardRenderPipeline::ForwardRenderPipeline(SharedPtr<MaterialProgramManager> materialProgramManager) :
-        mLightCollector(MakeUnique<DefaultLightCollector>())
+    ForwardRenderPipeline::ForwardRenderPipeline(SharedPtr<MaterialProgramManager> materialProgramManager, Renderer::RenderDevice* renderDevice) :
+        mLightCollectorFactory([]() -> UniquePtr<LightCollector> {
+            return MakeUnique<DefaultLightCollector>();
+        })
     {
-        mPasses.Add(MakeUnique<ForwardRenderPass>("Opaque", materialProgramManager, RenderQueue::BlendingMode::Opaque));
-        mPasses.Add(MakeUnique<ForwardRenderPass>("Transparent", materialProgramManager, RenderQueue::BlendingMode::Transparent));
+        mPassFactories.Add([materialProgramManager, renderDevice]() -> UniquePtr<RenderPass> {
+            // An Offscreen pass: the instance runs it before opening the main render pass.
+            return MakeUnique<ShadowRenderPass>("Shadows", materialProgramManager, renderDevice);
+        });
+
+        mPassFactories.Add([materialProgramManager]() -> UniquePtr<RenderPass> {
+            return MakeUnique<ForwardRenderPass>("Opaque", materialProgramManager, RenderQueue::BlendingMode::Opaque);
+        });
+
+        mPassFactories.Add([materialProgramManager]() -> UniquePtr<RenderPass> {
+            return MakeUnique<ForwardRenderPass>("Transparent", materialProgramManager, RenderQueue::BlendingMode::Transparent);
+        });
     }
 
-    void ForwardRenderPipeline::AddPass(UniquePtr<RenderPass> pass)
+    void ForwardRenderPipeline::AddPass(RenderPassFactory passFactory)
     {
-        mPasses.Add(Move(pass));
+        mPassFactories.Add(Move(passFactory));
     }
 
-    void ForwardRenderPipeline::SetLightCollector(UniquePtr<LightCollector> lightCollector)
+    void ForwardRenderPipeline::SetLightCollector(LightCollectorFactory lightCollectorFactory)
     {
-        mLightCollector = Move(lightCollector);
+        mLightCollectorFactory = Move(lightCollectorFactory);
     }
 
-    void ForwardRenderPipeline::Render(const Array<UniquePtr<Viewport>>& viewports, Renderer::CommandList& commandList, Renderer::Framebuffer& framebuffer,
-                                       RecordDrawContext& drawContext, const SceneRenderSettings& settings)
+    UniquePtr<RenderPipelineInstance> ForwardRenderPipeline::CreateInstance(SharedPtr<Scene> scene)
     {
-        struct SceneInfo
-        {
-            float AmbientFactor;
-        };
+        Array<UniquePtr<RenderPass>> passes;
+        passes.Reserve(mPassFactories.GetSize());
+        for (const RenderPassFactory& passFactory : mPassFactories)
+            passes.Add(passFactory());
 
-        SceneInfo sceneInfo;
-        sceneInfo.AmbientFactor = settings.AmbientFactor;
-        drawContext.BindData(ShaderBindingDomain::Scene, SceneBindingSlots::SceneInfo, Renderer::BufferUsageFlagBits::Uniform, 0, sizeof(SceneInfo), &sceneInfo);
+        UniquePtr<LightCollector> lightCollector;
+        if (mLightCollectorFactory)
+            lightCollector = mLightCollectorFactory();
 
-        bool needClean = true;
-        for (const UniquePtr<Viewport>& viewport : viewports)
-        {
-            commandList.BeginDebugLabel("Viewport", LinearColor::Red);
-            viewport->Bind(commandList, framebuffer, drawContext, needClean);
-            needClean = false;
-
-            SceneView* sceneView = viewport->GetSceneView();
-            sceneView->Update();
-
-            if (mLightCollector)
-                mLightCollector->Collect(*sceneView, drawContext);
-
-            for (const UniquePtr<RenderPass>& pass : mPasses)
-                pass->Prepare(*sceneView, drawContext);
-
-            for (const UniquePtr<RenderPass>& pass : mPasses)
-                pass->Execute(commandList, drawContext);
-
-            commandList.EndRenderPass();
-            commandList.EndDebugLabel();
-        }
+        return MakeUnique<RenderPipelineInstance>(Move(scene), Move(passes), Move(lightCollector));
     }
 }

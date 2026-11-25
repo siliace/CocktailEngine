@@ -100,12 +100,15 @@ namespace Ck
             Vector3<T> farCenter = position + front * zFar;
             frustum.mCenter = (nearCenter + farCenter) / static_cast<T>(2);
 
+            // Every normal points into the volume, which is the convention Intersect() and Contains() read:
+            // a point is outside as soon as one plane reports it behind. The lateral ones therefore face the
+            // opposite way from the axis the plane sits on.
             frustum.mPlanes[Face::Near] = Plane<T>(nearCenter, front);
             frustum.mPlanes[Face::Far] = Plane<T>(farCenter, -front);
-            frustum.mPlanes[Face::Right] = Plane<T>(position + right * halfWidth, right);
-            frustum.mPlanes[Face::Left] = Plane<T>(position - right * halfWidth, -right);
-            frustum.mPlanes[Face::Top] = Plane<T>(position + up * halfHeight, up);
-            frustum.mPlanes[Face::Bottom] = Plane<T>(position - up * halfHeight, -up);
+            frustum.mPlanes[Face::Right] = Plane<T>(position + right * halfWidth, -right);
+            frustum.mPlanes[Face::Left] = Plane<T>(position - right * halfWidth, right);
+            frustum.mPlanes[Face::Top] = Plane<T>(position + up * halfHeight, -up);
+            frustum.mPlanes[Face::Bottom] = Plane<T>(position - up * halfHeight, up);
 
             return frustum;
         }

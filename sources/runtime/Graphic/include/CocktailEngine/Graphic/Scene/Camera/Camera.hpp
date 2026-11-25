@@ -45,6 +45,8 @@ namespace Ck
          */
         virtual Type GetType() const = 0;
 
+        virtual Vector2<float> GetZBounds() const = 0;
+
         /**
          * \brief
          * \return

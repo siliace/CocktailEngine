@@ -33,6 +33,15 @@ namespace Ck
             unsigned int Count = 0;
 
             /**
+             * \brief Specifies the number of vertices referenced by the sub-mesh, starting at FirstVertex
+             *
+             * This is required to delimit the sub-mesh inside a vertex array shared by several meshes,
+             * because Count holds an index count as soon as the mesh is indexed.
+             * A value of 0 means the sub-mesh spans every vertex from FirstVertex to the end of the array.
+             */
+            unsigned int VertexCount = 0;
+
+            /**
              * \brief Specifies the index of the first vertex of the sub-mesh in the global mesh's vertex array
              */
             unsigned int FirstVertex = 0;

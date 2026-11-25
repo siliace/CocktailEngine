@@ -732,7 +732,7 @@ namespace Ck
          */
         bool EndsWith(BasicStringView search, bool caseSensitive = true) const
         {
-            return StringUtils<CharType, SizeType>::StartsWith(mView.GetData(), mView.GetSize(), search.GetData(), search.GetLength(), caseSensitive);
+            return StringUtils<CharType, SizeType>::EndsWith(mView.GetData(), mView.GetSize(), search.GetData(), search.GetLength(), caseSensitive);
         }
 
         /**

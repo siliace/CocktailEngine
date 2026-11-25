@@ -5,6 +5,7 @@
 #include <CocktailEngine/Core/Signal/Signal.hpp>
 
 #include <CocktailEngine/Graphic/Rendering/Pipeline/RenderPipeline.hpp>
+#include <CocktailEngine/Graphic/Rendering/Pipeline/RenderPipelineInstance.hpp>
 #include <CocktailEngine/Graphic/Rendering/Queue/RecordDrawContext.hpp>
 #include <CocktailEngine/Graphic/Rendering/SceneRenderSettings.hpp>
 #include <CocktailEngine/Graphic/Rendering/Viewport.hpp>
@@ -86,7 +87,9 @@ namespace Ck
          * \brief Replace the render pipeline used to draw the scene
          *
          * Allows injecting a custom rendering strategy (deferred, clustered, etc.)
-         * in place of the default forward pipeline.
+         * in place of the default forward pipeline. The pipeline is immediately
+         * instantiated for the scene of the viewer, which discards the instance of
+         * the previous one along with everything its passes had set up.
          *
          * \param pipeline The pipeline to use
          */
@@ -98,6 +101,15 @@ namespace Ck
          * \return The render pipeline
          */
         RenderPipeline* GetRenderPipeline() const;
+
+        /**
+         * \brief Get the instance of the render pipeline drawing the scene of the viewer
+         *
+         * This is the half holding the passes and the views they render from.
+         *
+         * \return The render pipeline instance
+         */
+        RenderPipelineInstance* GetRenderPipelineInstance() const;
 
         /**
          * \brief
@@ -127,6 +139,9 @@ namespace Ck
         Array<UniquePtr<Viewport>> mViewports;
         SceneRenderSettings mRenderSettings;
         UniquePtr<RenderPipeline> mRenderPipeline;
+        /// Declared after the pipeline it comes from, and after the scene it is bound to, so that it is
+        /// released before either of them.
+        UniquePtr<RenderPipelineInstance> mRenderPipelineInstance;
         Signal<Renderer::RenderContext&, Renderer::Framebuffer&> mOnRendered;
     };
 }

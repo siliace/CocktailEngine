@@ -1,21 +1,298 @@
+#include <CocktailEngine/Core/Log/Log.hpp>
+#ifdef CK_VERIFY_NO_LOG
+#undef CK_LOG
+#define CK_LOG(...) ((void)0)
+#endif
+
 #include <CocktailEngine/Graphic/Scene/Container/Gltf/GltfSceneContainer.hpp>
 #include <CocktailEngine/Graphic/Scene/Container/Gltf/GltfUtils.hpp>
+#include <CocktailEngine/Graphic/Scene/SceneLoader.hpp>
 
 namespace Ck
 {
+    namespace
+    {
+        /**
+         * \brief Maximum size in bytes of the vertex storage of a single geometry batch
+         *
+         * Primitives are packed together as much as possible, but a large model is still spread over
+         * several batches rather than a single huge allocation.
+         */
+        constexpr std::size_t GltfBatchVertexSizeLimit = 64ull * 1024ull * 1024ull;
+
+        /**
+         * \brief A set of gltf primitives sharing the same vertex and index arrays
+         */
+        struct GeometryBatch
+        {
+            SharedPtr<VertexLayout> Layout;
+            SharedPtr<VertexArray> Vertices;
+            SharedPtr<IndexArray> Indices;
+            Renderer::IndexType IndexType = Renderer::IndexType::Short;
+            bool Indexed = false;
+            std::size_t VertexCount = 0;
+            std::size_t IndexCount = 0;
+        };
+
+        /**
+         * \brief A gltf primitive and the range it has been assigned inside its geometry batch
+         */
+        struct BatchedPrimitive
+        {
+            const tinygltf::Primitive* Primitive = nullptr;
+            unsigned int MeshIndex = 0;
+            unsigned int BatchIndex = 0;
+            std::size_t FirstVertex = 0;
+            std::size_t VertexCount = 0;
+            std::size_t FirstIndex = 0;
+            std::size_t IndexCount = 0;
+        };
+
+        unsigned int GetAccessorElementCount(const tinygltf::Accessor& accessor)
+        {
+            return accessor.type == TINYGLTF_TYPE_SCALAR ? 1 : static_cast<unsigned int>(accessor.type);
+        }
+
+        /**
+         * \brief Build the vertex layout describing the attributes of a primitive
+         *
+         * \param model The model owning the primitive
+         * \param primitive The primitive to describe
+         * \param outVertexCount Receives the number of vertices of the primitive
+         *
+         * \return The layout, or null if the primitive carries no usable attribute
+         */
+        SharedPtr<VertexLayout> BuildVertexLayout(const tinygltf::Model& model, const tinygltf::Primitive& primitive, std::size_t& outVertexCount)
+        {
+            VertexLayout::Builder vertexLayoutBuilder;
+            unsigned int attributeCount = 0;
+            std::size_t vertexCount = 0;
+
+            // tinygltf stores attributes in an ordered map, so two primitives sharing the same attributes
+            // always produce the very same layout, which is what lets them be batched together
+            for (const auto& [name, accessorIndex] : primitive.attributes)
+            {
+                const tinygltf::Accessor& accessor = model.accessors[accessorIndex];
+                if (accessor.bufferView < 0)
+                    continue;
+
+                DataType dataType = GltfUtils::ConvertComponentType(accessor.componentType);
+                unsigned int elementCount = GetAccessorElementCount(accessor);
+
+                GltfUtils::ConvertAttributeName(name.c_str()).Then([&](VertexAttributeSemantic attributeSemantic) {
+                    if (attributeSemantic == VertexAttributeSemantic::Tangent)
+                    {
+                        vertexLayoutBuilder.AddAttribute(VertexAttributeSemantic::BiTangent, dataType, 3, 1, accessor.normalized);
+                        attributeCount++;
+                    }
+
+                    vertexLayoutBuilder.AddAttribute(attributeSemantic, dataType, elementCount, 1, accessor.normalized);
+                    attributeCount++;
+
+                    vertexCount = std::max(vertexCount, accessor.count);
+                });
+            }
+
+            outVertexCount = vertexCount;
+
+            if (attributeCount == 0 || vertexCount == 0)
+                return nullptr;
+
+            return vertexLayoutBuilder.Get();
+        }
+
+        /**
+         * \brief Find a batch able to host a primitive
+         *
+         * \param batches The batches gathered so far
+         * \param layout The vertex layout of the primitive
+         * \param indexed Whether the primitive is indexed
+         * \param indexType The index type of the primitive, ignored when it is not indexed
+         * \param vertexCount The number of vertices of the primitive
+         *
+         * \return The index of the batch, or -1 when a new one has to be created
+         */
+        int FindBatch(const Array<GeometryBatch>& batches, const VertexLayout& layout, bool indexed, Renderer::IndexType indexType, std::size_t vertexCount)
+        {
+            const std::size_t requiredSize = vertexCount * layout.GetStride();
+
+            for (unsigned int i = 0; i < batches.GetSize(); i++)
+            {
+                const GeometryBatch& batch = batches[i];
+
+                // Vertex buffers can only be shared by geometries of the exact same format, and an index
+                // buffer is bound with a single index type
+                if (batch.Indexed != indexed || (indexed && batch.IndexType != indexType))
+                    continue;
+
+                if (*batch.Layout != layout)
+                    continue;
+
+                if (batch.VertexCount * layout.GetStride() + requiredSize > GltfBatchVertexSizeLimit)
+                    continue;
+
+                return static_cast<int>(i);
+            }
+
+            return -1;
+        }
+
+        /**
+         * \brief Copy the attributes of a primitive into a vertex array
+         *
+         * \param model The model owning the primitive
+         * \param primitive The primitive to read
+         * \param vertices The destination vertex array
+         * \param firstVertex The index of the first vertex to write
+         * \param vertexCount The number of vertices to write
+         */
+        void CopyVertices(const tinygltf::Model& model, const tinygltf::Primitive& primitive, VertexArray& vertices, std::size_t firstVertex, std::size_t vertexCount)
+        {
+            const SharedPtr<VertexLayout>& vertexLayout = vertices.GetVertexLayout();
+
+            for (const auto& [name, accessorIndex] : primitive.attributes)
+            {
+                const tinygltf::Accessor& accessor = model.accessors[accessorIndex];
+                if (accessor.bufferView < 0)
+                    continue;
+
+                Optional<VertexAttributeSemantic> attributeSemantic = GltfUtils::ConvertAttributeName(name.c_str());
+                if (attributeSemantic.IsEmpty() || !vertexLayout->FindAttribute(*attributeSemantic))
+                    continue;
+
+                const tinygltf::BufferView& bufferView = model.bufferViews[accessor.bufferView];
+                const tinygltf::Buffer& buffer = model.buffers[bufferView.buffer];
+
+                const int stride = accessor.ByteStride(bufferView);
+                if (stride <= 0)
+                    continue;
+
+                const DataType dataType = GltfUtils::ConvertComponentType(accessor.componentType);
+                const unsigned int elementCount = GetAccessorElementCount(accessor);
+                const std::size_t baseOffset = accessor.byteOffset + bufferView.byteOffset;
+                const std::size_t count = std::min(vertexCount, accessor.count);
+
+                for (std::size_t i = 0; i < count; i++)
+                {
+                    VertexRef vertex = vertices.At(firstVertex + i);
+                    vertex.Set(*attributeSemantic, &buffer.data[baseOffset + i * static_cast<std::size_t>(stride)], dataType, elementCount);
+                }
+            }
+        }
+
+        /**
+         * \brief Derive the bi-tangent of a range of vertices from their normal and tangent
+         *
+         * \param vertices The vertex array to update
+         * \param firstVertex The index of the first vertex to update
+         * \param vertexCount The number of vertices to update
+         */
+        void GenerateBiTangents(VertexArray& vertices, std::size_t firstVertex, std::size_t vertexCount)
+        {
+            const SharedPtr<VertexLayout>& vertexLayout = vertices.GetVertexLayout();
+            if (!vertexLayout->FindAttribute(VertexAttributeSemantic::Normal) || !vertexLayout->FindAttribute(VertexAttributeSemantic::Tangent))
+                return;
+
+            for (std::size_t i = 0; i < vertexCount; i++)
+            {
+                VertexRef vertex = vertices.At(firstVertex + i);
+
+                Vector3<float> normal = vertex.GetVector<Vector3<float>>(VertexAttributeSemantic::Normal);
+                Vector4<float> tangent = vertex.GetVector<Vector4<float>>(VertexAttributeSemantic::Tangent);
+
+                Vector3<float> biTangent = Vector3<float>::CrossProduct(normal, tangent.XYZ()) * tangent.W();
+                vertex.SetVector(VertexAttributeSemantic::BiTangent, biTangent);
+            }
+        }
+
+        /**
+         * \brief Copy the indices of a primitive into an index array
+         *
+         * Indices are copied as they are, without being rebased on the position of the primitive inside
+         * the shared vertex array. That offset is applied at draw time as the base vertex of the draw
+         * call, which is also what keeps 16 bit indices usable in a batch holding more than 65536
+         * vertices.
+         *
+         * \param model The model owning the primitive
+         * \param accessor The accessor of the indices to read
+         * \param indices The destination index array
+         * \param firstIndex The position of the first index to write
+         * \param indexCount The number of indices to write
+         */
+        void CopyIndices(const tinygltf::Model& model, const tinygltf::Accessor& accessor, IndexArray& indices, std::size_t firstIndex, std::size_t indexCount)
+        {
+            const tinygltf::BufferView& bufferView = model.bufferViews[accessor.bufferView];
+            const tinygltf::Buffer& buffer = model.buffers[bufferView.buffer];
+
+            const int stride = accessor.ByteStride(bufferView);
+            if (stride <= 0)
+                return;
+
+            const std::size_t baseOffset = accessor.byteOffset + bufferView.byteOffset;
+
+            for (std::size_t i = 0; i < indexCount; i++)
+            {
+                IndexRef index = indices.At(firstIndex + i);
+                const std::size_t offset = baseOffset + i * static_cast<std::size_t>(stride);
+
+                switch (indices.GetIndexType())
+                {
+                    case Renderer::IndexType::Byte: index.Set<Uint8>(buffer.data[offset]); break;
+
+                    case Renderer::IndexType::Short: index.Set<Uint16>(*reinterpret_cast<const Uint16*>(&buffer.data[offset])); break;
+
+                    case Renderer::IndexType::Integer: index.Set<Uint32>(*reinterpret_cast<const Uint32*>(&buffer.data[offset])); break;
+                }
+            }
+        }
+    }
+
     GltfSceneContainer::GltfSceneContainer(const tinygltf::Model& model)
     {
         for (const tinygltf::Image& gltfImage : model.images)
         {
             Extent2D<unsigned int> size = MakeExtent<unsigned int>(gltfImage.width, gltfImage.height);
 
-            DataType dataType = GltfUtils::ConvertComponentType(gltfImage.pixel_type);
-            ImageRawFormat::Type imageRawFormat = ImageRawFormat::Of(gltfImage.component, dataType);
+            if (gltfImage.as_is)
+            {
+                SharedPtr<MipMaps>* mipMaps = (SharedPtr<MipMaps>*)gltfImage.image.data();
+                mMipMaps.Add(Move(*mipMaps));
+            }
+            else
+            {
+                DataType dataType = GltfUtils::ConvertComponentType(gltfImage.pixel_type);
+                ImageRawFormat::Type imageRawFormat = ImageRawFormat::Of(gltfImage.component, dataType);
 
-            LargeByteArray pixels(gltfImage.image.data(), ImageRawFormat::ComputeAllocationSize(size, imageRawFormat));
-            Image image(size, imageRawFormat, GammaSpace::Linear, Move(pixels));
+                LargeByteArray pixels(gltfImage.image.data(), ImageRawFormat::ComputeAllocationSize(size, imageRawFormat));
+                Image image(size, imageRawFormat, GammaSpace::Linear, Move(pixels));
 
-            mMipMaps.Add(MipMaps::FromImage(image));
+                mMipMaps.Add(MipMaps::FromImage(image));
+            }
+        }
+
+        for (const tinygltf::Texture& gltfTexture : model.textures)
+        {
+            auto& gltfImage = model.images[gltfTexture.source];
+
+            {
+                Extent2D<unsigned int> size = MakeExtent<unsigned int>(gltfImage.width, gltfImage.height);
+
+                if (gltfImage.as_is)
+                {
+                    SharedPtr<MipMaps>* mipMaps = (SharedPtr<MipMaps>*)gltfImage.image.data();
+                    mMipMaps.Add(Move(*mipMaps));
+                }
+                else
+                {
+                    DataType dataType = GltfUtils::ConvertComponentType(gltfImage.pixel_type);
+                    ImageRawFormat::Type imageRawFormat = ImageRawFormat::Of(gltfImage.component, dataType);
+
+                    LargeByteArray pixels(gltfImage.image.data(), ImageRawFormat::ComputeAllocationSize(size, imageRawFormat));
+                    Image image(size, imageRawFormat, GammaSpace::Linear, Move(pixels));
+
+                    mMipMaps.Add(MipMaps::FromImage(image));
+                }
+            }
         }
 
         for (const tinygltf::Camera& gltfCamera : model.cameras)
@@ -50,8 +327,7 @@ namespace Ck
             mLights.Add(ProcessLight(model, gltfLight));
         }
 
-        for (unsigned int i = 0; i < model.meshes.size(); i++)
-            ProcessMesh(model, i, model.meshes[i]);
+        ProcessMeshes(model);
 
         const tinygltf::Scene& defautlScene = model.scenes[model.defaultScene];
 
@@ -123,161 +399,134 @@ namespace Ck
         return lightInfo;
     }
 
-    void GltfSceneContainer::ProcessMesh(const tinygltf::Model& model, unsigned int meshIndex, const tinygltf::Mesh& gltfMesh)
+    void GltfSceneContainer::ProcessMeshes(const tinygltf::Model& model)
     {
-        Array<MeshInfo> primitiveMeshes;
-        for (const tinygltf::Primitive& primitive : gltfMesh.primitives)
+        Array<GeometryBatch> batches;
+        Array<BatchedPrimitive> batchedPrimitives;
+
+        // Assign every primitive of every mesh to a geometry batch, reserving its range inside it.
+        // Nothing is allocated yet: the final size of a batch is only known once all primitives are seen
+        for (unsigned int meshIndex = 0; meshIndex < model.meshes.size(); meshIndex++)
         {
-            VertexLayout::Builder vertexLayoutBuilder;
-            HashMap<VertexAttributeSemantic, const tinygltf::Accessor*> attributeAccessors;
-
-            for (const auto& [name, index] : primitive.attributes)
+            const tinygltf::Mesh& gltfMesh = model.meshes[meshIndex];
+            for (const tinygltf::Primitive& primitive : gltfMesh.primitives)
             {
-                const tinygltf::Accessor& accessor = model.accessors[index];
-
-                unsigned int size = 1;
-                if (accessor.type != TINYGLTF_TYPE_SCALAR)
-                    size = accessor.type;
-
-                DataType dataType = GltfUtils::ConvertComponentType(accessor.componentType);
-                GltfUtils::ConvertAttributeName(name.c_str()).Then([&](VertexAttributeSemantic attributeSemantic) {
-                    if (attributeSemantic == VertexAttributeSemantic::Tangent)
-                        vertexLayoutBuilder.AddAttribute(VertexAttributeSemantic::BiTangent, dataType, 3, 1, accessor.normalized);
-
-                    vertexLayoutBuilder.AddAttribute(attributeSemantic, dataType, size, 1, accessor.normalized);
-
-                    attributeAccessors[attributeSemantic] = &accessor;
-                });
-            }
-
-            SharedPtr<VertexLayout> vertexLayout = vertexLayoutBuilder.Get();
-
-            std::size_t vertexCount = 0;
-            for (const auto& [attributeSemantic, accessor] : attributeAccessors)
-                vertexCount = std::max(vertexCount, accessor->count);
-
-            SharedPtr<VertexArray> vertices = MakeShared<VertexArray>(vertexLayout, vertexCount);
-            for (const auto& [attributeSemantic, accessor] : attributeAccessors)
-            {
-                assert(accessor->count == vertexCount);
-
-                const tinygltf::BufferView& bufferView = model.bufferViews[accessor->bufferView];
-                const tinygltf::Buffer& buffer = model.buffers[bufferView.buffer];
-
-                int size = 1;
-                if (accessor->type != TINYGLTF_TYPE_SCALAR)
-                    size = accessor->type;
-
-                unsigned int stride = accessor->ByteStride(bufferView);
-                const std::size_t baseOffset = accessor->byteOffset + bufferView.byteOffset;
-                for (std::size_t i = 0; i < vertices->GetVertexCount(); i++)
+                std::size_t vertexCount = 0;
+                SharedPtr<VertexLayout> vertexLayout = BuildVertexLayout(model, primitive, vertexCount);
+                if (!vertexLayout)
                 {
-                    VertexRef vertex = vertices->At(i);
-                    const std::size_t offset = baseOffset + i * stride;
-                    vertex.Set(attributeSemantic, &buffer.data[offset], GltfUtils::ConvertComponentType(accessor->componentType), size);
+                    CK_LOG(SceneLoaderLogCategory, LogLevel::Warning, CK_TEXT("Primitive of mesh %hs carries no supported vertex attribute and is ignored"),
+                           gltfMesh.name.c_str());
+
+                    continue;
                 }
-            }
 
-            if (vertexLayout->FindAttribute(VertexAttributeSemantic::Normal) && vertexLayout->FindAttribute(VertexAttributeSemantic::Tangent))
-            {
-                for (std::size_t i = 0; i < vertexCount; i++)
+                bool indexed = false;
+                std::size_t indexCount = 0;
+                Renderer::IndexType indexType = Renderer::IndexType::Short;
+                if (primitive.indices != -1)
                 {
-                    VertexRef vertex = vertices->At(i);
-                    Vector3<float> normal = vertex.GetVector<Vector3<float>>(VertexAttributeSemantic::Normal);
-                    Vector4<float> tangent = vertex.GetVector<Vector4<float>>(VertexAttributeSemantic::Tangent);
-
-                    Vector3<float> biTangent = Vector3<float>::CrossProduct(normal, tangent.XYZ()) * tangent.W();
-                    vertex.SetVector(VertexAttributeSemantic::BiTangent, biTangent);
-                }
-            }
-
-            SharedPtr<IndexArray> indices;
-            if (primitive.indices != -1)
-            {
-                const tinygltf::Accessor& indexAccessor = model.accessors[primitive.indices];
-
-                indices = MakeShared<IndexArray>(GltfUtils::ConvertIndexType(indexAccessor.componentType), indexAccessor.count);
-
-                const tinygltf::BufferView& bufferView = model.bufferViews[indexAccessor.bufferView];
-                const tinygltf::Buffer& buffer = model.buffers[bufferView.buffer];
-                unsigned int stride = indexAccessor.ByteStride(bufferView);
-
-                const std::size_t baseOffset = indexAccessor.byteOffset + bufferView.byteOffset;
-
-                for (std::size_t i = 0; i < indices->GetIndexCount(); i++)
-                {
-                    IndexRef index = indices->At(i);
-                    const std::size_t offset = baseOffset + i * stride;
-                    switch (indices->GetIndexType())
+                    const tinygltf::Accessor& indexAccessor = model.accessors[primitive.indices];
+                    if (indexAccessor.bufferView >= 0 && indexAccessor.count > 0)
                     {
-                        case Renderer::IndexType::Byte:
-                        {
-                            const Uint8* value = &buffer.data[offset];
-                            index.Set<Uint8>(*value);
-                        }
-                        break;
-
-                        case Renderer::IndexType::Short:
-                        {
-                            const Uint16* value = reinterpret_cast<const Uint16*>(&buffer.data[offset]);
-                            index.Set<Uint16>(*value);
-                        }
-                        break;
-
-                        case Renderer::IndexType::Integer:
-                        {
-                            const Uint32* value = reinterpret_cast<const Uint32*>(&buffer.data[offset]);
-                            index.Set<Uint32>(*value);
-                        }
-                        break;
+                        indexed = true;
+                        indexCount = indexAccessor.count;
+                        indexType = GltfUtils::ConvertIndexType(indexAccessor.componentType);
                     }
                 }
+
+                int batchIndex = FindBatch(batches, *vertexLayout, indexed, indexType, vertexCount);
+                if (batchIndex < 0)
+                {
+                    GeometryBatch& createdBatch = batches.Emplace();
+                    createdBatch.Layout = Move(vertexLayout);
+                    createdBatch.Indexed = indexed;
+                    createdBatch.IndexType = indexType;
+
+                    batchIndex = static_cast<int>(batches.GetSize()) - 1;
+                }
+
+                GeometryBatch& batch = batches[batchIndex];
+
+                BatchedPrimitive& batchedPrimitive = batchedPrimitives.Emplace();
+                batchedPrimitive.Primitive = &primitive;
+                batchedPrimitive.MeshIndex = meshIndex;
+                batchedPrimitive.BatchIndex = static_cast<unsigned int>(batchIndex);
+                batchedPrimitive.FirstVertex = batch.VertexCount;
+                batchedPrimitive.VertexCount = vertexCount;
+                batchedPrimitive.FirstIndex = batch.IndexCount;
+                batchedPrimitive.IndexCount = indexCount;
+
+                batch.VertexCount += vertexCount;
+                batch.IndexCount += indexCount;
             }
+        }
+
+        // Allocate the storage of each batch in one go. Growing the arrays primitive by primitive would
+        // reallocate and copy the whole content every time, since ByteArray has no spare capacity
+        for (GeometryBatch& batch : batches)
+        {
+            batch.Vertices = MakeShared<VertexArray>(batch.Layout, batch.VertexCount);
+            if (batch.IndexCount > 0)
+                batch.Indices = MakeShared<IndexArray>(batch.IndexType, batch.IndexCount);
+        }
+
+        for (const BatchedPrimitive& batchedPrimitive : batchedPrimitives)
+        {
+            GeometryBatch& batch = batches[batchedPrimitive.BatchIndex];
+
+            CopyVertices(model, *batchedPrimitive.Primitive, *batch.Vertices, batchedPrimitive.FirstVertex, batchedPrimitive.VertexCount);
+            GenerateBiTangents(*batch.Vertices, batchedPrimitive.FirstVertex, batchedPrimitive.VertexCount);
+
+            if (batchedPrimitive.IndexCount > 0)
+            {
+                const tinygltf::Accessor& indexAccessor = model.accessors[batchedPrimitive.Primitive->indices];
+                CopyIndices(model, indexAccessor, *batch.Indices, batchedPrimitive.FirstIndex, batchedPrimitive.IndexCount);
+            }
+        }
+
+        // Finally expose one MeshInfo per couple of gltf mesh and batch. All the meshes that landed in a
+        // given batch reference its arrays, so they end up sharing a single pair of GPU buffers
+        HashMap<Uint64, unsigned int> meshInfoIndices;
+        for (const BatchedPrimitive& batchedPrimitive : batchedPrimitives)
+        {
+            const GeometryBatch& batch = batches[batchedPrimitive.BatchIndex];
+            const tinygltf::Mesh& gltfMesh = model.meshes[batchedPrimitive.MeshIndex];
+            const bool indexed = batchedPrimitive.IndexCount > 0;
 
             SubMeshInfo subMesh;
-            subMesh.Count = static_cast<unsigned int>(indices ? indices->GetIndexCount() : vertices->GetVertexCount());
-            subMesh.PrimitiveTopology = GltfUtils::ConvertPrimitiveTopology(primitive.mode);
-            subMesh.MaterialIndex = primitive.material == -1 ? 0 : primitive.material + 1; // material 0 is the default one (index -1 in gltf)
+            subMesh.Name = gltfMesh.name.c_str();
+            subMesh.Count = static_cast<unsigned int>(indexed ? batchedPrimitive.IndexCount : batchedPrimitive.VertexCount);
+            subMesh.VertexCount = static_cast<unsigned int>(batchedPrimitive.VertexCount);
+            subMesh.FirstVertex = static_cast<unsigned int>(batchedPrimitive.FirstVertex);
+            subMesh.FirstIndex = static_cast<unsigned int>(batchedPrimitive.FirstIndex);
+            subMesh.PrimitiveTopology = GltfUtils::ConvertPrimitiveTopology(batchedPrimitive.Primitive->mode);
+            subMesh.MaterialIndex = batchedPrimitive.Primitive->material == -1 ? 0 : batchedPrimitive.Primitive->material + 1; // material 0 is the default one (index -1 in gltf)
 
-            MeshInfo* compatibleMeshInfo = nullptr;
-            for (MeshInfo& meshInfo : primitiveMeshes)
+            const Uint64 meshInfoKey = static_cast<Uint64>(batchedPrimitive.MeshIndex) << 32 | batchedPrimitive.BatchIndex;
+
+            Optional<unsigned int&> meshInfoIndex = meshInfoIndices.TryGet(meshInfoKey);
+            if (!meshInfoIndex.IsEmpty())
             {
-                if (meshInfo.Vertices->GetVertexLayout()->IsCompatibleWith(*vertexLayout))
-                {
-                    compatibleMeshInfo = &meshInfo;
-                    break;
-                }
+                mMeshes[*meshInfoIndex].SubMeshes.Add(Move(subMesh));
+                continue;
             }
 
-            if (compatibleMeshInfo)
-            {
-                subMesh.FirstIndex = compatibleMeshInfo->Indices->GetIndexCount();
-                subMesh.FirstVertex = compatibleMeshInfo->Vertices->GetVertexCount();
+            MeshInfo meshInfo;
+            meshInfo.Name = gltfMesh.name.c_str();
+            meshInfo.Vertices = batch.Vertices;
+            meshInfo.Indices = batch.Indices;
+            meshInfo.SubMeshes.Add(Move(subMesh));
 
-                compatibleMeshInfo->Indices->Merge(*indices);
-                compatibleMeshInfo->Vertices->Merge(*vertices);
-                compatibleMeshInfo->SubMeshes.Add(subMesh);
-            }
-            else
-            {
-                subMesh.FirstIndex = 0;
-                subMesh.FirstVertex = 0;
+            mMeshes.Add(Move(meshInfo));
 
-                MeshInfo meshInfo;
-                meshInfo.Name = gltfMesh.name.c_str();
-                meshInfo.Vertices = Move(vertices);
-                meshInfo.Indices = Move(indices);
-                meshInfo.SubMeshes.Add(subMesh);
-
-                primitiveMeshes.Add(meshInfo);
-            }
+            const unsigned int createdMeshInfoIndex = static_cast<unsigned int>(mMeshes.GetSize()) - 1;
+            meshInfoIndices.Put(meshInfoKey, createdMeshInfoIndex);
+            mMeshIndirections[batchedPrimitive.MeshIndex].Add(createdMeshInfoIndex);
         }
 
-        for (MeshInfo& primitiveMesh : primitiveMeshes)
-        {
-            mMeshes.Add(Move(primitiveMesh));
-            mMeshIndirections[meshIndex].Add(mMeshes.GetSize() - 1);
-        }
+        CK_LOG(SceneLoaderLogCategory, LogLevel::Info, CK_TEXT("Packed %u primitives of %u meshes into %u geometry batches"),
+               static_cast<unsigned int>(batchedPrimitives.GetSize()), static_cast<unsigned int>(model.meshes.size()), static_cast<unsigned int>(batches.GetSize()));
     }
 
     SceneContainer::NodeInfo GltfSceneContainer::ProcessNode(const tinygltf::Model& model, const tinygltf::Node& gltfNode)
@@ -317,8 +566,14 @@ namespace Ck
 
         NodeInfo nodeInfo;
         nodeInfo.Children = Move(childrenNodes);
-        nodeInfo.MeshIndices = mMeshIndirections[gltfNode.mesh];
         nodeInfo.LocalTransformation = localTransformation;
+
+        if (gltfNode.mesh != -1)
+        {
+            mMeshIndirections.TryGet(static_cast<unsigned int>(gltfNode.mesh)).Then([&](const Array<unsigned int>& meshIndices) {
+                nodeInfo.MeshIndices = meshIndices;
+            });
+        }
 
         if (int cameraIndex = gltfNode.camera; cameraIndex != -1)
             nodeInfo.Camera = &mCameras[cameraIndex];

@@ -61,6 +61,13 @@ namespace Ck
          */
         const Array<Light*>& GetLights() const;
 
+        /**
+         * \brief Get the camera used to view the scene
+         *
+         * \return The camera
+         */
+        Camera* GetCamera() const;
+
     private:
 
         Scene* mScene;

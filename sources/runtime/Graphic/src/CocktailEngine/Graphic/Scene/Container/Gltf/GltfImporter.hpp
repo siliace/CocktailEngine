@@ -8,6 +8,8 @@
 #include <CocktailEngine/Graphic/Scene/Container/SceneContainer.hpp>
 #include <CocktailEngine/Graphic/Scene/SceneLoader.hpp>
 
+#include "CocktailEngine/Graphic/Material/MipMaps/MipMapsLoader.hpp"
+
 namespace Ck
 {
     class GltfImporter : public AssetImporter<SceneContainer, SceneImportParameters>
@@ -16,9 +18,11 @@ namespace Ck
 
         /**
          * \brief Constructor
+         *
          * \param imageLoader
+         * \param mipMapLoader
          */
-        explicit GltfImporter(ImageLoader* imageLoader);
+        GltfImporter(ImageLoader* imageLoader, MipMapsLoader* mipMapLoader);
 
         /**
          * \brief
@@ -57,6 +61,7 @@ namespace Ck
 
         tinygltf::TinyGLTF mLoader;
         ImageLoader* mImageLoader;
+        MipMapsLoader* mMipMapLoader;
     };
 }
 

@@ -11,19 +11,12 @@ namespace Ck
         switch (componentType)
         {
             case TINYGLTF_COMPONENT_TYPE_BYTE: return DataType::Int8;
-
             case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: return DataType::UnsignedInt8;
-
             case TINYGLTF_COMPONENT_TYPE_SHORT: return DataType::Int16;
-
             case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: return DataType::UnsignedInt16;
-
             case TINYGLTF_COMPONENT_TYPE_INT: return DataType::Int32;
-
             case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: return DataType::UnsignedInt32;
-
             case TINYGLTF_COMPONENT_TYPE_FLOAT: return DataType::Float32;
-
             case TINYGLTF_COMPONENT_TYPE_DOUBLE: return DataType::Float64;
         }
 
@@ -58,15 +51,10 @@ namespace Ck
         switch (primitiveMode)
         {
             case TINYGLTF_MODE_POINTS: return Renderer::PrimitiveTopology::Point;
-
             case TINYGLTF_MODE_LINE: return Renderer::PrimitiveTopology::Line;
-
             case TINYGLTF_MODE_LINE_STRIP: return Renderer::PrimitiveTopology::LineStrip;
-
             case TINYGLTF_MODE_TRIANGLES: return Renderer::PrimitiveTopology::Triangle;
-
             case TINYGLTF_MODE_TRIANGLE_STRIP: return Renderer::PrimitiveTopology::TriangleStrip;
-
             case TINYGLTF_MODE_TRIANGLE_FAN: return Renderer::PrimitiveTopology::TriangleFan;
         }
 
@@ -78,9 +66,7 @@ namespace Ck
         switch (componentType)
         {
             case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: return Renderer::IndexType::Byte;
-
             case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: return Renderer::IndexType::Short;
-
             case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: return Renderer::IndexType::Integer;
         }
 

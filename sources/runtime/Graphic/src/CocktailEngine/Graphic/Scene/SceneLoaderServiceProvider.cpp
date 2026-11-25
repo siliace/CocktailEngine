@@ -20,8 +20,8 @@ namespace Ck
     {
         application->Singleton<SceneLoader>();
         application->Singleton<ObjImporter>();
-        application->Singleton<GltfImporter>([](ImageLoader* imageLoader) {
-            return MakeUnique<GltfImporter>(imageLoader);
+        application->Singleton<GltfImporter>([](ImageLoader* imageLoader, MipMapsLoader* mipMapsLoader) {
+            return MakeUnique<GltfImporter>(imageLoader, mipMapsLoader);
         });
     }
 

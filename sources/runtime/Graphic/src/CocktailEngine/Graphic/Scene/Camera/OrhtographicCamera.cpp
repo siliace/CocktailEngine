@@ -32,6 +32,11 @@ namespace Ck
         mArea = area;
     }
 
+    void OrthographicCamera::SetZBounds(Vector2<float> zBounds)
+    {
+        mZBounds = zBounds;
+    }
+
     Frustum<float> OrthographicCamera::ComputeFrustum() const
     {
         return Frustum<float>::Orthographic(mArea.Extent, mZBounds, GetPosition(), -GetFront(), GetRight(), GetUp());
@@ -66,5 +71,10 @@ namespace Ck
     Camera::Type OrthographicCamera::GetType() const
     {
         return Type::Orthographic;
+    }
+
+    Vector2<float> OrthographicCamera::GetZBounds() const
+    {
+        return mZBounds;
     }
 }

@@ -32,6 +32,20 @@ namespace Ck
         StaticMeshShape(GraphicEngine& graphicEngine, SharedPtr<Mesh> mesh, const Array<SharedPtr<Material>>& materials);
 
         /**
+         * \brief Constructs a StaticMeshShape on top of already existing GPU buffers
+         *
+         * Use this overload when several shapes render distinct ranges of the same geometry buffers.
+         * It lets a whole model be stored in a single vertex/index buffer pair instead of one tiny
+         * buffer per mesh, the range actually drawn being given by the sub-meshes of \p mesh.
+         *
+         * \param mesh The static mesh to render
+         * \param materials The set of materials applied to the mesh
+         * \param vertexBuffer The buffer holding the vertices of \p mesh
+         * \param indexBuffer The buffer holding the indices of \p mesh, null when the mesh is not indexed
+         */
+        StaticMeshShape(SharedPtr<Mesh> mesh, const Array<SharedPtr<Material>>& materials, SharedPtr<VertexBuffer> vertexBuffer, SharedPtr<IndexBuffer> indexBuffer);
+
+        /**
          * \brief Submits the mesh geometries to the render queue
          *
          * For each material, the corresponding geometries are added to the render
@@ -86,6 +100,13 @@ namespace Ck
             unsigned int FirstIndex = 0;
             Renderer::PrimitiveTopology PrimitiveTopology = Renderer::PrimitiveTopology::Triangle;
         };
+
+        /**
+         * \brief Groups the sub-meshes of the mesh by material
+         *
+         * \param materials The set of materials applied to the mesh
+         */
+        void BuildGeometries(const Array<SharedPtr<Material>>& materials);
 
         SharedPtr<Mesh> mMesh;
         SharedPtr<VertexBuffer> mVertexBuffer;

@@ -2,10 +2,10 @@
 
 namespace Ck
 {
-    MaterialProgramSet::MaterialProgramSet(SharedPtr<MaterialProgramManager> materialProgramManager) :
+    MaterialProgramSet::MaterialProgramSet(SharedPtr<MaterialProgramManager> materialProgramManager, RenderPass::Mode renderPassMode) :
         mMaterialProgramManager(Move(materialProgramManager))
     {
-        mMaterialProgramManager->SelectMaterialPrograms([&](RenderableType renderableType, MaterialProgram* materialProgram) {
+        mMaterialProgramManager->SelectMaterialPrograms(renderPassMode, [&](RenderableType renderableType, MaterialProgram* materialProgram) {
             mMaterialPrograms[renderableType][materialProgram->GetShadingMode()] = materialProgram;
         });
     }

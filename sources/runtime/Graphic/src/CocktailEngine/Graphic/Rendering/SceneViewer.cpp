@@ -15,6 +15,9 @@ namespace Ck
 
     void SceneViewer::Render()
     {
+        if (!mRenderPipelineInstance)
+            return;
+
         SharedPtr<GraphicEngine> graphicEngine = mScene->GetGraphicEngine();
         Renderer::Framebuffer* framebuffer = AcquireNextFramebuffer(*graphicEngine->GetRenderContext());
         if (!framebuffer)
@@ -27,7 +30,7 @@ namespace Ck
         commandList->Begin(nullptr);
         mDrawContext.Reset();
 
-        mRenderPipeline->Render(mViewports, *commandList, *framebuffer, mDrawContext, mRenderSettings);
+        mRenderPipelineInstance->Render(mViewports, *commandList, *framebuffer, mDrawContext, mRenderSettings);
 
         commandList->End();
 
@@ -40,7 +43,7 @@ namespace Ck
         mScene(Move(scene)),
         mDrawContext(*mScene->GetGraphicEngine()->GetRenderContext())
     {
-        mRenderPipeline = MakeUnique<ForwardRenderPipeline>(mScene->GetGraphicEngine()->GetMaterialProgramManager());
+        SetRenderPipeline(MakeUnique<ForwardRenderPipeline>(mScene->GetGraphicEngine()->GetMaterialProgramManager(), mScene->GetGraphicEngine()->GetRenderDevice()));
     }
 
     SharedPtr<Scene> SceneViewer::GetScene() const
@@ -60,12 +63,23 @@ namespace Ck
 
     void SceneViewer::SetRenderPipeline(UniquePtr<RenderPipeline> pipeline)
     {
+        // The previous instance is released before the new one is built: its passes put resources in the
+        // scene, and only one set of them is meant to be there at a time.
+        mRenderPipelineInstance.Reset();
         mRenderPipeline = Move(pipeline);
+
+        if (mRenderPipeline)
+            mRenderPipelineInstance = mRenderPipeline->CreateInstance(mScene);
     }
 
     RenderPipeline* SceneViewer::GetRenderPipeline() const
     {
         return mRenderPipeline.Get();
+    }
+
+    RenderPipelineInstance* SceneViewer::GetRenderPipelineInstance() const
+    {
+        return mRenderPipelineInstance.Get();
     }
 
     Signal<Renderer::RenderContext&, Renderer::Framebuffer&>& SceneViewer::OnRendered()

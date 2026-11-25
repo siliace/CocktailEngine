@@ -1,6 +1,3 @@
-#include <CocktailEngine/Core/IO/Input/Stream/FileInputStream.hpp>
-#include <CocktailEngine/Core/IO/Input/Stream/MemoryInputStream.hpp>
-#include <CocktailEngine/Core/Log/Log.hpp>
 #include <CocktailEngine/Core/Utility/FileUtils.hpp>
 
 #include <CocktailEngine/Vulkan/Debug/DebugMessenger.hpp>
@@ -42,6 +39,9 @@ namespace Ck::Vulkan
 
             if (VK_API_VERSION_MINOR(version) == 3)
                 return VulkanApiVersion::Version_1_3;
+
+            if (VK_API_VERSION_MINOR(version) == 4)
+                return VulkanApiVersion::Version_1_4;
         }
 
         // Fallback :

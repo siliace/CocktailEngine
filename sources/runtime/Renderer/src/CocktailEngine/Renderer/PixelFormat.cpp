@@ -172,16 +172,29 @@ namespace Ck
     {
         if (IsCompressed())
         {
-            bool isDxt1 = mCompressionScheme == CompressionScheme::Dxt1;
-            isDxt1 |= mCompressionScheme == CompressionScheme::AlphaDxt1;
-            return isDxt1 ? 8 : 16;
+            switch (mCompressionScheme)
+            {
+                case CompressionScheme::None:
+                    return 0;
+
+                case CompressionScheme::Dxt1:
+                case CompressionScheme::AlphaDxt1:
+                    return 8;
+
+                case CompressionScheme::Dxt3:
+                case CompressionScheme::Dxt5:
+                case CompressionScheme::BC7:
+                    return 16;
+            }
         }
+        else
+        {
+            std::size_t blockSize = 0;
+            for (unsigned int i = 0; i < GetChannelCount(); i++)
+                blockSize += mChannels[i].Length;
 
-        std::size_t blockSize = 0;
-        for (unsigned int i = 0; i < GetChannelCount(); i++)
-            blockSize += mChannels[i].Length;
-
-        return blockSize / 8;
+            return blockSize / 8;
+        }
     }
 
     bool PixelFormat::IsCompressed() const

@@ -4,6 +4,7 @@
 #include <CocktailEngine/Core/Log/LogCategory.hpp>
 
 #include <CocktailEngine/Graphic/Material/Shading/MaterialProgramSet.hpp>
+#include <CocktailEngine/Graphic/Rendering/Pass/RenderPass.hpp>
 #include <CocktailEngine/Graphic/Rendering/Queue/CustomRecordInfo.hpp>
 #include <CocktailEngine/Graphic/Rendering/Queue/InstancedStaticMeshRecordInfo.hpp>
 #include <CocktailEngine/Graphic/Rendering/Queue/LineRecordInfo.hpp>
@@ -41,9 +42,10 @@ namespace Ck
          * \brief Constructs a render queue
          *
          * \param materialProgramManager Manager used to retrieve GPU programs compatible with the selected shading mode
+         * \param renderPassMode
          * \param blendingMode The blending mode filter applied to this queue
          */
-        RenderQueue(SharedPtr<MaterialProgramManager> materialProgramManager, BlendingMode blendingMode = BlendingMode::Ignore);
+        RenderQueue(SharedPtr<MaterialProgramManager> materialProgramManager, RenderPass::Mode renderPassMode = RenderPass::Mode::Default, BlendingMode blendingMode = BlendingMode::Ignore);
 
         /**
          * \brief Pushes a custom render record into the queue
@@ -129,7 +131,7 @@ namespace Ck
                                                            Flags<Material::TextureType> materialTextures) const;
 
         BlendingMode mBlendingMode; /*!< Blending mode filter applied to this queue */
-        SharedPtr<MaterialProgramSet> mMaterialProgramSet; /*!< Set of material programs compatible with the queue configuration */
+        MaterialProgramSet mMaterialProgramSet; /*!< Set of material programs compatible with the queue configuration */
         Array<RecordInfo> mRecords; /*!< Collected render records waiting to be flushed */
     };
 }

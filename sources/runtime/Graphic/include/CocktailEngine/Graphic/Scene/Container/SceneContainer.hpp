@@ -84,13 +84,28 @@ namespace Ck
         struct SubMeshInfo
         {
             AsciiString Name;
-            unsigned int Count;
-            unsigned int FirstVertex;
-            unsigned int FirstIndex;
+            unsigned int Count = 0;
+
+            /**
+             * \brief The number of vertices referenced by the sub-mesh, starting at FirstVertex
+             *
+             * Leave it to 0 when the sub-mesh references every vertex from FirstVertex to the end of the array.
+             * \see Mesh::SubMesh::VertexCount
+             */
+            unsigned int VertexCount = 0;
+            unsigned int FirstVertex = 0;
+            unsigned int FirstIndex = 0;
             Renderer::PrimitiveTopology PrimitiveTopology = Renderer::PrimitiveTopology::Triangle;
             unsigned int MaterialIndex = 0;
         };
 
+        /**
+         * \brief Describes a mesh of the container
+         *
+         * Several MeshInfo are allowed to reference the same vertex and index arrays, each of them
+         * covering a distinct range through its sub-meshes. Doing so makes them share a single pair of
+         * GPU buffers, which avoids issuing one tiny vertex/index buffer per mesh.
+         */
         struct MeshInfo
         {
             AsciiString Name;
@@ -114,10 +129,23 @@ namespace Ck
         Array<CameraInfo> mCameras;
         Array<MeshInfo> mMeshes;
         Array<SharedPtr<MipMaps>> mMipMaps;
+        Array<SharedPtr<MipMaps>> mTextures;
         Array<MaterialInfo> mMaterials;
         Array<LightInfo> mLights;
 
     private:
+
+        /**
+         * \brief A mesh paired with the GPU buffers holding its geometry
+         *
+         * The buffers are shared by every mesh built on the same vertex and index arrays.
+         */
+        struct MeshResources
+        {
+            SharedPtr<Mesh> Geometry;
+            SharedPtr<VertexBuffer> Vertices;
+            SharedPtr<IndexBuffer> Indices;
+        };
 
         /**
          * \brief Create a material to be served a default one for shape that have none (like point or line shapes)
@@ -127,6 +155,18 @@ namespace Ck
          * \return The created material
          */
         static MaterialInfo CreateDefaultMaterial(LinearColor baseColor);
+
+        /**
+         * \brief Build the meshes of the container and their GPU buffers
+         *
+         * Meshes referencing the same vertex or index array share the matching buffer, so a batched
+         * container only uploads one vertex and one index buffer per geometry batch.
+         *
+         * \param graphicEngine The graphic engine used to create the buffers
+         *
+         * \return The created meshes, in the order of mMeshes
+         */
+        Array<MeshResources> CreateMeshResources(GraphicEngine& graphicEngine);
 
         /**
          * \brief
@@ -139,7 +179,7 @@ namespace Ck
          *
          * \return
          */
-        SceneNode* ProcessNode(Scene& scene, SceneNode* parent, NodeInfo& nodeInfo, const Array<SharedPtr<Mesh>>& meshes, const Array<SharedPtr<Material>>& materials);
+        SceneNode* ProcessNode(Scene& scene, SceneNode* parent, NodeInfo& nodeInfo, const Array<MeshResources>& meshes, const Array<SharedPtr<Material>>& materials);
     };
 }
 

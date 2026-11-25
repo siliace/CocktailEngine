@@ -3,6 +3,7 @@
 
 #include <CocktailEngine/Graphic/Material/Material.hpp>
 #include <CocktailEngine/Graphic/Material/Shading/MaterialProgramManager.hpp>
+#include <CocktailEngine/Graphic/Rendering/Pass/RenderPass.hpp>
 
 namespace Ck
 {
@@ -17,7 +18,7 @@ namespace Ck
          * \brief
          * \param materialProgramManager
          */
-        MaterialProgramSet(SharedPtr<MaterialProgramManager> materialProgramManager);
+        MaterialProgramSet(SharedPtr<MaterialProgramManager> materialProgramManager, RenderPass::Mode renderPassMode);
 
         /**
          * \brief

@@ -2048,13 +2048,13 @@ namespace Ck
          *
          * \return Transformed array
          */
-        template <typename TFunction>
-        Array<typename FunctionTraits<TFunction>::Return> Transform(TFunction transformer) const
+        template <typename TFunction, typename TOtherAllocator = TAllocator>
+        Array<typename FunctionTraits<TFunction>::Return, TOtherAllocator> Transform(TFunction transformer) const
         {
             using T = typename FunctionTraits<TFunction>::Return;
             static_assert(FunctionTraits<TFunction>::Arity <= 2, "Transform function takes only 0, 1 or 2 parameters");
 
-            Array<T> transformed;
+            Array<T, TOtherAllocator> transformed;
             transformed.Reserve(mSize);
             for (SizeType i = 0; i < mSize; ++i)
             {

@@ -5,6 +5,7 @@
 
 #include <CocktailEngine/Graphic/Material/Shading/MaterialProgram.hpp>
 #include <CocktailEngine/Graphic/Rendering/RenderableType.hpp>
+#include <CocktailEngine/Graphic/Rendering/Pass/RenderPass.hpp>
 
 namespace Ck
 {
@@ -29,28 +30,36 @@ namespace Ck
          * \param callable
          */
         template <typename Callable>
-        void SelectMaterialPrograms(Callable callable)
+        void SelectMaterialPrograms(RenderPass::Mode renderPassMode, Callable callable)
         {
             for (const auto& [key, materialProgramList] : mMaterialPrograms)
             {
                 for (const auto& materialProgram : materialProgramList)
                 {
-                    std::invoke(callable, key, materialProgram.Get());
+                    RenderPass::Mode materialProgramRenderPassMode = std::get<0>(key);
+                    if (renderPassMode != materialProgramRenderPassMode)
+                        continue;
+
+                    RenderableType renderableType = std::get<1>(key);
+                    std::invoke(callable, renderableType, materialProgram.Get());
                 }
             }
         }
 
     private:
 
+        using MaterialProgramKey = CompositeKey<RenderPass::Mode, RenderableType>;
+
         /**
          * \brief
+         * \param renderPassMode
          * \param renderableType
          * \param materialProgram
          */
-        void Register(RenderableType renderableType, UniquePtr<MaterialProgram> materialProgram);
+        void Register(RenderPass::Mode renderPassMode, RenderableType renderableType, UniquePtr<MaterialProgram> materialProgram);
 
         Renderer::RenderDevice* mRenderDevice;
-        HashMap<RenderableType, Array<UniquePtr<MaterialProgram>>> mMaterialPrograms;
+        HashMap<MaterialProgramKey, Array<UniquePtr<MaterialProgram>>> mMaterialPrograms;
     };
 }
 

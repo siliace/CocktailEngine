@@ -26,6 +26,7 @@ namespace Ck
 
         SubMesh subMesh;
         subMesh.Count = mIndices ? mIndices->GetIndexCount() : mVertices->GetVertexCount();
+        subMesh.VertexCount = mVertices->GetVertexCount();
         subMesh.PrimitiveTopology = primitiveTopology;
         subMesh.MaterialIndex = 0;
         mSubMeshes.Add(subMesh);
@@ -78,29 +79,47 @@ namespace Ck
         Vector3<float> maxBounds = Vector3<float>(std::numeric_limits<float>::lowest());
         Vector3<float> minBounds = Vector3<float>(std::numeric_limits<float>::max());
 
+        const std::size_t totalVertexCount = mVertices->GetVertexCount();
         const bool isFlat = positionAttribute->GetElementCount() == 2;
-        for (std::size_t i = 0; i < mVertices->GetVertexCount(); i++)
+
+        // The vertex array can be shared with other meshes, so only the vertices referenced by our own
+        // sub-meshes must be taken into account
+        bool empty = true;
+        for (const SubMesh& subMesh : mSubMeshes)
         {
-            VertexRef vertex = mVertices->At(i);
+            const std::size_t firstVertex = std::min<std::size_t>(subMesh.FirstVertex, totalVertexCount);
+            const std::size_t vertexCount = subMesh.VertexCount > 0 ? subMesh.VertexCount : totalVertexCount - firstVertex;
+            const std::size_t lastVertex = std::min<std::size_t>(firstVertex + vertexCount, totalVertexCount);
 
-            const float* position = static_cast<const float*>(vertex.Get(VertexAttributeSemantic::Position));
-
-            maxBounds.X() = std::max(maxBounds.X(), position[0]);
-            minBounds.X() = std::min(minBounds.X(), position[0]);
-
-            maxBounds.Y() = std::max(maxBounds.Y(), position[1]);
-            minBounds.Y() = std::min(minBounds.Y(), position[1]);
-
-            if (!isFlat)
+            for (std::size_t i = firstVertex; i < lastVertex; i++)
             {
-                maxBounds.Z() = std::max(maxBounds.Z(), position[2]);
-                minBounds.Z() = std::min(minBounds.Z(), position[2]);
+                VertexRef vertex = mVertices->At(i);
+
+                const float* position = static_cast<const float*>(vertex.Get(VertexAttributeSemantic::Position));
+
+                maxBounds.X() = std::max(maxBounds.X(), position[0]);
+                minBounds.X() = std::min(minBounds.X(), position[0]);
+
+                maxBounds.Y() = std::max(maxBounds.Y(), position[1]);
+                minBounds.Y() = std::min(minBounds.Y(), position[1]);
+
+                if (!isFlat)
+                {
+                    maxBounds.Z() = std::max(maxBounds.Z(), position[2]);
+                    minBounds.Z() = std::min(minBounds.Z(), position[2]);
+                }
+
+                empty = false;
             }
-            else
-            {
-                maxBounds.Z() = 0;
-                minBounds.Z() = 0;
-            }
+        }
+
+        if (empty)
+            return;
+
+        if (isFlat)
+        {
+            minBounds.Z() = 0.f;
+            maxBounds.Z() = 0.f;
         }
 
         mBoundingBox = Box<float>(minBounds, maxBounds);

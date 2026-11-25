@@ -126,8 +126,8 @@ namespace Ck::Vulkan
                         return format.GetEncoding() == PixelFormat::Encoding::Srgb ? VK_FORMAT_BC1_RGBA_SRGB_BLOCK : VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
 
                     case PixelFormat::CompressionScheme::Dxt3: return format.GetEncoding() == PixelFormat::Encoding::Srgb ? VK_FORMAT_BC2_SRGB_BLOCK : VK_FORMAT_BC2_UNORM_BLOCK;
-
-                    case PixelFormat::CompressionScheme::Dxt5: return format.GetEncoding() == PixelFormat::Encoding::Srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC2_UNORM_BLOCK;
+                    case PixelFormat::CompressionScheme::Dxt5: return format.GetEncoding() == PixelFormat::Encoding::Srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
+                    case PixelFormat::CompressionScheme::BC7: return format.GetEncoding() == PixelFormat::Encoding::Srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK;
                 }
             }
             else
@@ -549,6 +549,21 @@ namespace Ck::Vulkan
             case Renderer::TextureType::e1D: return VK_IMAGE_TYPE_1D;
             case Renderer::TextureType::e2D: return VK_IMAGE_TYPE_2D;
             case Renderer::TextureType::e3D: return VK_IMAGE_TYPE_3D;
+        }
+
+        COCKTAIL_UNREACHABLE();
+        return {};
+    }
+
+    VkImageViewType ToVkType(Renderer::TextureViewType type)
+    {
+        switch (type)
+        {
+            case Renderer::TextureViewType::e1D: return VK_IMAGE_VIEW_TYPE_1D;
+            case Renderer::TextureViewType::e1DArray: return VK_IMAGE_VIEW_TYPE_1D_ARRAY;
+            case Renderer::TextureViewType::e2D: return VK_IMAGE_VIEW_TYPE_2D;
+            case Renderer::TextureViewType::e2DArray: return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+            case Renderer::TextureViewType::e3D: return VK_IMAGE_VIEW_TYPE_3D;
         }
 
         COCKTAIL_UNREACHABLE();

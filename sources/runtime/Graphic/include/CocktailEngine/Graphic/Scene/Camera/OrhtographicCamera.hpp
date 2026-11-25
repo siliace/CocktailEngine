@@ -47,6 +47,13 @@ namespace Ck
         void SetArea(const Rectangle<float>& area);
 
         /**
+         * \brief Set the near and far clipping distances of the camera
+         *
+         * \param zBounds The z bounds (near in X, far in Y)
+         */
+        void SetZBounds(Vector2<float> zBounds);
+
+        /**
          * \brief
          * \return
          */
@@ -63,6 +70,8 @@ namespace Ck
          * \return
          */
         Type GetType() const override;
+
+        Vector2<float> GetZBounds() const override;
 
     private:
 

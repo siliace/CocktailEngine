@@ -43,6 +43,11 @@ namespace Ck
         mAspectRatio = aspectRatio;
     }
 
+    Vector2<float> PerspectiveCamera::GetZBounds() const
+    {
+        return mZBounds;
+    }
+
     Frustum<float> PerspectiveCamera::ComputeFrustum() const
     {
         return Frustum<float>::Perspective(mFov, mAspectRatio, mZBounds, GetPosition(), -GetFront(), GetRight(), GetUp());

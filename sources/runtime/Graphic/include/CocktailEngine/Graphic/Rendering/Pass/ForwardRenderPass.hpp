@@ -35,12 +35,12 @@ namespace Ck
         /**
          * \copydoc RenderPass::Prepare
          */
-        void Prepare(SceneView& sceneView, RecordDrawContext& drawContext) override;
+        void Prepare(SceneView& sceneView, RecordDrawContext& drawContext, const SceneRenderSettings& settings) override;
 
         /**
          * \copydoc RenderPass::Execute
          */
-        void Execute(Renderer::CommandList& commandList, RecordDrawContext& drawContext) override;
+        void Execute(Renderer::CommandList& commandList, SceneView& sceneView, RecordDrawContext& drawContext, const SceneRenderSettings& settings) override;
 
         /**
          * \copydoc RenderPass::GetName

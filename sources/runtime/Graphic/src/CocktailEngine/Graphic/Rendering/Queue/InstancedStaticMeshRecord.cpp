@@ -128,7 +128,7 @@ namespace Ck
         }
         else
         {
-            drawContext.Draw(commandList, staticMeshRecordInfo.Count, mRecordInfo.InstanceCount, staticMeshRecordInfo.FirstIndex, mRecordInfo.FirstInstance);
+            drawContext.Draw(commandList, staticMeshRecordInfo.Count, mRecordInfo.InstanceCount, staticMeshRecordInfo.FirstVertex, mRecordInfo.FirstInstance);
         }
 
         drawContext.EnableVertexBindings(commandList, 0, staticMeshRecordInfo.VertexBufferCount, false);

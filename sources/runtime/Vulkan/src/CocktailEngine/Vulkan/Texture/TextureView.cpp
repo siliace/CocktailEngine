@@ -44,7 +44,7 @@ namespace Ck::Vulkan
 
             vkCreateInfo.flags = 0;
             vkCreateInfo.image = mTexture->GetHandle();
-            vkCreateInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            vkCreateInfo.viewType = ToVkType(createInfo.Type);
             vkCreateInfo.format = ToVkType(mFormat);
             vkCreateInfo.components.r = ToVkType(createInfo.Swizzle.Red);
             vkCreateInfo.components.g = ToVkType(createInfo.Swizzle.Green);

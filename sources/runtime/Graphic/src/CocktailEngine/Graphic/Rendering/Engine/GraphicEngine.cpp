@@ -1,3 +1,4 @@
+#include <CocktailEngine/Core/Application/App.hpp>
 #include <CocktailEngine/Core/Log/Log.hpp>
 
 #include <CocktailEngine/Graphic/Rendering/Engine/GraphicEngine.hpp>

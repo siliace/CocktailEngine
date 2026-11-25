@@ -32,6 +32,8 @@ layout (location = 5) in vec4 ck_VertexColor;
 layout (location = 5) out vec4 color;
 #endif
 
+layout (location = 6) out float viewDepth;
+
 layout (set = 0, binding = 0) uniform SceneInfo {
 	float ambientFactor;
 } sceneInfo;
@@ -76,6 +78,10 @@ void main()
 	worldPosition = world.xyz;
 
 	gl_Position = cameraInfo.viewProjection * world;
+
+	// For a perspective projection, the clip-space w equals the positive view-space depth,
+	// which is used by the fragment shader to pick the right shadow cascade.
+	viewDepth = gl_Position.w;
 
 	if (USE_VULKAN_COORDINATE_SYSTEM)
 	{

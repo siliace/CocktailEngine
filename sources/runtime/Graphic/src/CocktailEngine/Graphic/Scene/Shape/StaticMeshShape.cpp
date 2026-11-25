@@ -7,11 +7,29 @@ namespace Ck
     StaticMeshShape::StaticMeshShape(GraphicEngine& graphicEngine, SharedPtr<Mesh> mesh, const Array<SharedPtr<Material>>& materials) :
         mMesh(Move(mesh))
     {
-        mMaterials.Reserve(materials.GetSize());
-
         mVertexBuffer = graphicEngine.CreateVertexBuffer(mMesh->GetVertices());
         if (mMesh->IsIndexed())
             mIndexBuffer = graphicEngine.CreateIndexBuffer(mMesh->GetIndices());
+
+        BuildGeometries(materials);
+    }
+
+    StaticMeshShape::StaticMeshShape(SharedPtr<Mesh> mesh, const Array<SharedPtr<Material>>& materials, SharedPtr<VertexBuffer> vertexBuffer,
+                                     SharedPtr<IndexBuffer> indexBuffer) :
+        mMesh(Move(mesh)),
+        mVertexBuffer(Move(vertexBuffer)),
+        mIndexBuffer(Move(indexBuffer))
+    {
+        assert(mVertexBuffer);
+        assert(mVertexBuffer->GetVertexArray() == mMesh->GetVertices());
+        assert(!mMesh->IsIndexed() || (mIndexBuffer && mIndexBuffer->GetIndexArray() == mMesh->GetIndices()));
+
+        BuildGeometries(materials);
+    }
+
+    void StaticMeshShape::BuildGeometries(const Array<SharedPtr<Material>>& materials)
+    {
+        mMaterials.Reserve(materials.GetSize());
 
         for (const Mesh::SubMesh& subMesh : mMesh->GetSubMeshes())
         {
@@ -79,28 +97,9 @@ namespace Ck
 
     void StaticMeshShape::ExtendBoundingVolume(Volume<float>& volume)
     {
-        SharedPtr<VertexArray> vertices = mVertexBuffer->GetVertexArray();
-        const SharedPtr<VertexLayout>& vertexLayout = vertices->GetVertexLayout();
-
-        const VertexAttribute* positionAttribute = vertexLayout->FindAttribute(VertexAttributeSemantic::Position);
-        if (positionAttribute)
-        {
-            const bool isFlat = positionAttribute->GetElementCount() == 2;
-            assert(isFlat || positionAttribute->GetElementCount() == 3);
-
-            for (std::size_t i = 0; i < vertices->GetVertexCount(); i++)
-            {
-                VertexRef vertex = vertices->At(i);
-                const float* vertexPosition = static_cast<const float*>(vertex.Get(VertexAttributeSemantic::Position));
-
-                Vector3<float> point;
-                point.X() = vertexPosition[0];
-                point.Y() = vertexPosition[1];
-                point.Z() = !isFlat ? vertexPosition[2] : 0.f;
-
-                volume.Extend(point);
-            }
-        }
+        // The mesh already computed the bounds of the vertices it owns. Re-walking the vertex array here
+        // would be wasteful, and plainly wrong when the array is shared with other meshes
+        volume.Extend(mMesh->GetBoundingBox());
     }
 
     void StaticMeshShape::EmitRecord(RenderQueue& queue, const StaticMeshRecordInfo& staticMeshRecordInfo, Material::ShadingMode shadingMode, Uint64 sortingKey)

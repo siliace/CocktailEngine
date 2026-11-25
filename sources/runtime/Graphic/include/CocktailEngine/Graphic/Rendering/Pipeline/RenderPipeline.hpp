@@ -1,27 +1,28 @@
 #ifndef COCKTAIL_GRAPHIC_RENDERING_PIPELINE_RENDERPIPELINE_HPP
 #define COCKTAIL_GRAPHIC_RENDERING_PIPELINE_RENDERPIPELINE_HPP
 
-#include <CocktailEngine/Core/Array.hpp>
+#include <CocktailEngine/Core/Memory/SharedPtr.hpp>
+#include <CocktailEngine/Core/Memory/UniquePtr.hpp>
 
 #include <CocktailEngine/Graphic/Export.hpp>
-#include <CocktailEngine/Graphic/Rendering/SceneRenderSettings.hpp>
-
-#include <CocktailEngine/Renderer/Command/CommandList.hpp>
-#include <CocktailEngine/Renderer/Framebuffer/Framebuffer.hpp>
 
 namespace Ck
 {
-    class RecordDrawContext;
-    class Viewport;
+    class RenderPipelineInstance;
+    class Scene;
 
     /**
-     * \brief Describes and executes the sequence of passes that render a frame
+     * \brief Describes a rendering strategy, independently of any scene
      *
-     * A RenderPipeline encapsulates the full rendering strategy: which passes run,
-     * in which order, and how global/view data is bound. SceneViewer delegates the
-     * frame rendering to a RenderPipeline instead of hard-coding opaque/transparent
-     * queues, so alternative strategies (deferred, clustered, custom) can be
-     * injected without touching the viewer.
+     * A RenderPipeline is a template: it holds which passes run, in which order, and how the lights are
+     * collected, but owns nothing that belongs to a frame or to a scene. It is the reusable half of the
+     * rendering strategy, so the same pipeline can describe how to draw any number of scenes.
+     *
+     * The half that does hold resources is RenderPipelineInstance, obtained from CreateInstance(). An
+     * instance is bound to one scene for its whole lifetime, which is what lets its passes create the
+     * SceneViews they render from (shadow cascades, reflection probes...) up front rather than per frame.
+     *
+     * \see RenderPipelineInstance
      */
     class COCKTAILENGINE_GRAPHIC_API RenderPipeline
     {
@@ -33,16 +34,16 @@ namespace Ck
         virtual ~RenderPipeline() = default;
 
         /**
-         * \brief Render every viewport of a scene for the current frame
+         * \brief Instantiate the pipeline for a scene
          *
-         * \param viewports The viewports to render, in order
-         * \param commandList The command list receiving the draw commands
-         * \param framebuffer The target framebuffer
-         * \param drawContext The draw context shared across passes
-         * \param settings Global per-frame scene settings
+         * Builds the passes described by the pipeline and binds them to \p scene. Calling it twice yields two
+         * independent instances: passes hold per-scene resources, so an instance is never shared.
+         *
+         * \param scene The scene the instance renders
+         *
+         * \return The newly created instance
          */
-        virtual void Render(const Array<UniquePtr<Viewport>>& viewports, Renderer::CommandList& commandList, Renderer::Framebuffer& framebuffer,
-                            RecordDrawContext& drawContext, const SceneRenderSettings& settings) = 0;
+        virtual UniquePtr<RenderPipelineInstance> CreateInstance(SharedPtr<Scene> scene) = 0;
     };
 }
 

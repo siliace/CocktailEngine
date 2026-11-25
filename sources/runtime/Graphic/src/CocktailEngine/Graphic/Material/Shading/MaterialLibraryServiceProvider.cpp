@@ -70,6 +70,9 @@ namespace Ck
                     .SetBindingSlot(ShaderBindingDomain::Scene, SceneBindingSlots::SceneInfo, "sceneInfo", Renderer::DescriptorType::UniformBuffer)
                     .SetBindingSlot(ShaderBindingDomain::Viewport, ViewportBindingSlots::CameraInfo, "cameraInfo", Renderer::DescriptorType::UniformBuffer)
                     .SetBindingSlot(ShaderBindingDomain::Viewport, ViewportBindingSlots::Lights, "lightsInfo", Renderer::DescriptorType::StorageBuffer)
+                    .SetBindingSlot(ShaderBindingDomain::Viewport, ViewportBindingSlots::ShadowInfo, "shadowInfo", Renderer::DescriptorType::UniformBuffer)
+                    .SetBindingSlot(ShaderBindingDomain::Viewport, ViewportBindingSlots::ShadowMaps, "ck_ShadowMaps", Renderer::DescriptorType::TextureSampler,
+                                    Renderer::StaticSampler::LinearClamp)
                     .SetBindingSlot(ShaderBindingDomain::Material, MaterialBindingSlots::BaseColor, "ck_MaterialBaseColor", Renderer::DescriptorType::TextureSampler,
                                     Renderer::StaticSampler::TrilinearWrap)
                     .SetBindingSlot(ShaderBindingDomain::Material, MaterialBindingSlots::MetallicRoughness, "ck_MaterialMetallicRoughness",
@@ -88,6 +91,7 @@ namespace Ck
 
                 MaterialProgramLibrary::Entry entry;
                 entry.Name = CK_TEXT("basic_line");
+                entry.RenderPassMode = RenderPass::Mode::Default;
                 entry.Renderable = RenderableType::Line;
                 entry.ShadingMode = Material::ShadingMode::Unlit;
                 entry.Interface = materialProgramInterface;
@@ -104,6 +108,7 @@ namespace Ck
 
                 MaterialProgramLibrary::Entry entry;
                 entry.Name = CK_TEXT("basic_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Default;
                 entry.Renderable = RenderableType::Mesh;
                 entry.ShadingMode = Material::ShadingMode::Lit;
                 entry.Interface = materialProgramInterface;
@@ -120,6 +125,7 @@ namespace Ck
 
                 MaterialProgramLibrary::Entry entry;
                 entry.Name = CK_TEXT("instanced_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Default;
                 entry.Renderable = RenderableType::InstancedMesh;
                 entry.ShadingMode = Material::ShadingMode::Lit;
                 entry.Interface = materialProgramInterface;
@@ -136,6 +142,7 @@ namespace Ck
 
                 MaterialProgramLibrary::Entry entry;
                 entry.Name = CK_TEXT("basic_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Default;
                 entry.Renderable = RenderableType::Mesh;
                 entry.ShadingMode = Material::ShadingMode::Unlit;
                 entry.Interface = materialProgramInterface;
@@ -152,11 +159,80 @@ namespace Ck
 
                 MaterialProgramLibrary::Entry entry;
                 entry.Name = CK_TEXT("instanced_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Default;
                 entry.Renderable = RenderableType::InstancedMesh;
                 entry.ShadingMode = Material::ShadingMode::Unlit;
                 entry.Interface = materialProgramInterface;
 
                 auto variantBinaries = ParseVariantsBinaries(Path::Parse(CK_TEXT("graphic/resources/shaders/mesh/unlit/instanced"), Path::Format::Generic), builtinDriver);
+                for (auto& [shaderName, binaries] : variantBinaries)
+                    entry.VariantsBinaries.Add(Move(binaries));
+
+                materialProgramLibrary->Register(entry);
+            });
+
+            application->Invoke([&](MaterialProgramLibrary* materialProgramLibrary) {
+                FileSystemDriver& builtinDriver = Storage::GetDriver(CK_TEXT("builtin"));
+
+                MaterialProgramLibrary::Entry entry;
+                entry.Name = CK_TEXT("shadow_basic_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Shadow;
+                entry.Renderable = RenderableType::Mesh;
+                entry.ShadingMode = Material::ShadingMode::Lit;
+                entry.Interface = materialProgramInterface;
+
+                auto variantBinaries = ParseVariantsBinaries(Path::Parse(CK_TEXT("graphic/resources/shaders/mesh/lit/shadow_basic"), Path::Format::Generic), builtinDriver);
+                for (auto& [shaderName, binaries] : variantBinaries)
+                    entry.VariantsBinaries.Add(Move(binaries));
+
+                materialProgramLibrary->Register(entry);
+            });
+
+            application->Invoke([&](MaterialProgramLibrary* materialProgramLibrary) {
+                FileSystemDriver& builtinDriver = Storage::GetDriver(CK_TEXT("builtin"));
+
+                MaterialProgramLibrary::Entry entry;
+                entry.Name = CK_TEXT("shadow_instanced_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Shadow;
+                entry.Renderable = RenderableType::InstancedMesh;
+                entry.ShadingMode = Material::ShadingMode::Lit;
+                entry.Interface = materialProgramInterface;
+
+                auto variantBinaries = ParseVariantsBinaries(Path::Parse(CK_TEXT("graphic/resources/shaders/mesh/lit/shadow_instanced"), Path::Format::Generic), builtinDriver);
+                for (auto& [shaderName, binaries] : variantBinaries)
+                    entry.VariantsBinaries.Add(Move(binaries));
+
+                materialProgramLibrary->Register(entry);
+            });
+
+            application->Invoke([&](MaterialProgramLibrary* materialProgramLibrary) {
+                FileSystemDriver& builtinDriver = Storage::GetDriver(CK_TEXT("builtin"));
+
+                MaterialProgramLibrary::Entry entry;
+                entry.Name = CK_TEXT("shadow_basic_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Shadow;
+                entry.Renderable = RenderableType::Mesh;
+                entry.ShadingMode = Material::ShadingMode::Unlit;
+                entry.Interface = materialProgramInterface;
+
+                auto variantBinaries = ParseVariantsBinaries(Path::Parse(CK_TEXT("graphic/resources/shaders/mesh/unlit/shadow_basic"), Path::Format::Generic), builtinDriver);
+                for (auto& [shaderName, binaries] : variantBinaries)
+                    entry.VariantsBinaries.Add(Move(binaries));
+
+                materialProgramLibrary->Register(entry);
+            });
+
+            application->Invoke([&](MaterialProgramLibrary* materialProgramLibrary) {
+                FileSystemDriver& builtinDriver = Storage::GetDriver(CK_TEXT("builtin"));
+
+                MaterialProgramLibrary::Entry entry;
+                entry.Name = CK_TEXT("shadow_instanced_mesh");
+                entry.RenderPassMode = RenderPass::Mode::Shadow;
+                entry.Renderable = RenderableType::InstancedMesh;
+                entry.ShadingMode = Material::ShadingMode::Unlit;
+                entry.Interface = materialProgramInterface;
+
+                auto variantBinaries = ParseVariantsBinaries(Path::Parse(CK_TEXT("graphic/resources/shaders/mesh/unlit/shadow_instanced"), Path::Format::Generic), builtinDriver);
                 for (auto& [shaderName, binaries] : variantBinaries)
                     entry.VariantsBinaries.Add(Move(binaries));
 

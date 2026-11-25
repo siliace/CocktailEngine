@@ -110,4 +110,9 @@ namespace Ck
     {
         return mLights;
     }
+
+    Camera* SceneView::GetCamera() const
+    {
+        return mCamera;
+    }
 }

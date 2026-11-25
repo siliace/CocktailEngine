@@ -22,26 +22,13 @@ namespace Ck
     {
         SharedPtr<GraphicEngine> graphicEngine = scene.GetGraphicEngine();
 
-        Array<SharedPtr<Mesh>> meshes;
-        meshes.Reserve(mMeshes.GetSize());
-
         Array<SharedPtr<Material>> materials;
         materials.Resize(mMaterials.GetSize());
 
         for (const MeshInfo& meshInfo : mMeshes)
         {
-            Array<Mesh::SubMesh> subMeshes;
-            subMeshes.Reserve(meshInfo.SubMeshes.GetSize());
             for (const SubMeshInfo& subMeshInfo : meshInfo.SubMeshes)
             {
-                subMeshes.Add(Mesh::SubMesh{
-                    subMeshInfo.Count,
-                    subMeshInfo.FirstVertex,
-                    subMeshInfo.FirstIndex,
-                    subMeshInfo.PrimitiveTopology,
-                    subMeshInfo.MaterialIndex,
-                });
-
                 if (materials[subMeshInfo.MaterialIndex] == nullptr)
                 {
                     const MaterialInfo& materialInfo = mMaterials[subMeshInfo.MaterialIndex];
@@ -68,15 +55,60 @@ namespace Ck
                     materials[subMeshInfo.MaterialIndex] = Move(material);
                 }
             }
-
-            SharedPtr<Mesh> mesh = MakeShared<Mesh>(meshInfo.Vertices, meshInfo.Indices, Move(subMeshes));
-            meshes.Add(Move(mesh));
         }
+
+        Array<MeshResources> meshes = CreateMeshResources(*graphicEngine);
 
         SceneNode* sceneNode = ProcessNode(scene, nullptr, mRoot, meshes, materials);
         graphicEngine->FlushTransfer();
 
         return sceneNode;
+    }
+
+    Array<SceneContainer::MeshResources> SceneContainer::CreateMeshResources(GraphicEngine& graphicEngine)
+    {
+        Array<MeshResources> meshes;
+        meshes.Reserve(mMeshes.GetSize());
+
+        HashMap<const VertexArray*, SharedPtr<VertexBuffer>> vertexBuffers;
+        HashMap<const IndexArray*, SharedPtr<IndexBuffer>> indexBuffers;
+
+        for (const MeshInfo& meshInfo : mMeshes)
+        {
+            Array<Mesh::SubMesh> subMeshes;
+            subMeshes.Reserve(meshInfo.SubMeshes.GetSize());
+            for (const SubMeshInfo& subMeshInfo : meshInfo.SubMeshes)
+            {
+                subMeshes.Add(Mesh::SubMesh{
+                    subMeshInfo.Count,
+                    subMeshInfo.VertexCount,
+                    subMeshInfo.FirstVertex,
+                    subMeshInfo.FirstIndex,
+                    subMeshInfo.PrimitiveTopology,
+                    subMeshInfo.MaterialIndex,
+                });
+            }
+
+            MeshResources& meshResources = meshes.Emplace();
+            meshResources.Geometry = MakeShared<Mesh>(meshInfo.Vertices, meshInfo.Indices, Move(subMeshes));
+
+            SharedPtr<VertexBuffer>& vertexBuffer = vertexBuffers[meshInfo.Vertices.Get()];
+            if (!vertexBuffer)
+                vertexBuffer = graphicEngine.CreateVertexBuffer(meshInfo.Vertices);
+
+            meshResources.Vertices = vertexBuffer;
+
+            if (meshInfo.Indices)
+            {
+                SharedPtr<IndexBuffer>& indexBuffer = indexBuffers[meshInfo.Indices.Get()];
+                if (!indexBuffer)
+                    indexBuffer = graphicEngine.CreateIndexBuffer(meshInfo.Indices);
+
+                meshResources.Indices = indexBuffer;
+            }
+        }
+
+        return meshes;
     }
 
     SceneContainer::SceneContainer()
@@ -96,7 +128,7 @@ namespace Ck
         return material;
     }
 
-    SceneNode* SceneContainer::ProcessNode(Scene& scene, SceneNode* parent, NodeInfo& nodeInfo, const Array<SharedPtr<Mesh>>& meshes, const Array<SharedPtr<Material>>& materials)
+    SceneNode* SceneContainer::ProcessNode(Scene& scene, SceneNode* parent, NodeInfo& nodeInfo, const Array<MeshResources>& meshes, const Array<SharedPtr<Material>>& materials)
     {
         SceneNode* sceneNode = scene.CreateSceneNode();
         SharedPtr<GraphicEngine> graphicEngine = scene.GetGraphicEngine();
@@ -109,7 +141,10 @@ namespace Ck
         sceneNode->SetLocalTransformation(nodeInfo.LocalTransformation);
 
         for (unsigned int meshIndex : nodeInfo.MeshIndices)
-            sceneNode->AddShape(MakeShared<StaticMeshShape>(*graphicEngine, meshes[meshIndex], materials));
+        {
+            const MeshResources& meshResources = meshes[meshIndex];
+            sceneNode->AddShape(MakeShared<StaticMeshShape>(meshResources.Geometry, materials, meshResources.Vertices, meshResources.Indices));
+        }
 
         for (NodeInfo& childNodeInfo : nodeInfo.Children)
             ProcessNode(scene, sceneNode, childNodeInfo, meshes, materials);

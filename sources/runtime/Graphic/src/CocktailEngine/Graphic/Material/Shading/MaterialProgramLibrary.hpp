@@ -7,6 +7,7 @@
 #include <CocktailEngine/Graphic/Material/Material.hpp>
 #include <CocktailEngine/Graphic/Material/Shading/MaterialProgramInterface.hpp>
 #include <CocktailEngine/Graphic/Rendering/RenderableType.hpp>
+#include <CocktailEngine/Graphic/Rendering/Pass/RenderPass.hpp>
 
 #include <CocktailEngine/Renderer/Shader/ShaderType.hpp>
 
@@ -25,6 +26,8 @@ namespace Ck
              * \brief Specifies the name of the program
              */
             String Name;
+
+            RenderPass::Mode RenderPassMode;
 
             /**
              * \brief Specifies the type of object renderable with this program

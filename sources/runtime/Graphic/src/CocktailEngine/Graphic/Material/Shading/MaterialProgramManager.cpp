@@ -18,12 +18,12 @@ namespace Ck
             materialProgramCreateInfo.Interface = entry.Interface;
             materialProgramCreateInfo.VariantsBinaries = entry.VariantsBinaries;
 
-            Register(entry.Renderable, MakeUnique<MaterialProgram>(mRenderDevice, materialProgramCreateInfo));
+            Register(entry.RenderPassMode, entry.Renderable, MakeUnique<MaterialProgram>(mRenderDevice, materialProgramCreateInfo));
         }
     }
 
-    void MaterialProgramManager::Register(RenderableType renderableType, UniquePtr<MaterialProgram> materialProgram)
+    void MaterialProgramManager::Register(RenderPass::Mode renderPassMode, RenderableType renderableType, UniquePtr<MaterialProgram> materialProgram)
     {
-        mMaterialPrograms[renderableType].Emplace(Move(materialProgram));
+        mMaterialPrograms[MaterialProgramKey(renderPassMode, renderableType)].Emplace(Move(materialProgram));
     }
 }

@@ -13,11 +13,14 @@ namespace Ck::Vulkan
     {
         mBindings.Append(createInfo.Bindings, createInfo.BindingCount);
 
-        VkSampler* staticSamplerHandles = COCKTAIL_STACK_ALLOC(VkSampler, createInfo.BindingCount);
+        Array<VkSampler, LinearAllocator<32>> staticSamplerHandles;
+        staticSamplerHandles.Reserve(createInfo.BindingCount);
+
         for (unsigned int i = 0; i < createInfo.BindingCount; i++)
         {
             const Sampler* sampler = createInfo.Bindings[i].StaticSampler;
-            staticSamplerHandles[i] = sampler ? sampler->GetHandle() : VK_NULL_HANDLE;
+            for (unsigned int j = 0; j < createInfo.Bindings[i].DescriptorCount; j++)
+                staticSamplerHandles.Add(sampler ? sampler->GetHandle() : VK_NULL_HANDLE);
         }
 
         Array<VkDescriptorSetLayoutBinding> bindings =

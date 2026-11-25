@@ -67,6 +67,8 @@ namespace Ck
                 case DXGI_FORMAT_BC2_UNORM_SRGB: return PixelFormat::Compressed(PixelFormat::CompressionScheme::Dxt3, true);
                 case DXGI_FORMAT_BC3_UNORM: return PixelFormat::Compressed(PixelFormat::CompressionScheme::Dxt5, false);
                 case DXGI_FORMAT_BC3_UNORM_SRGB: return PixelFormat::Compressed(PixelFormat::CompressionScheme::Dxt5, true);
+                case DXGI_FORMAT_BC7_UNORM: return PixelFormat::Compressed(PixelFormat::CompressionScheme::BC7, false);
+                case DXGI_FORMAT_BC7_UNORM_SRGB: return PixelFormat::Compressed(PixelFormat::CompressionScheme::BC7, true);
                 case DXGI_FORMAT_B8G8R8A8_UNORM: return PixelFormat::Color(PixelFormat::Layout::BGRA, DataType::UnsignedInt8, PixelFormat::Encoding::Normalized);
                 case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: return PixelFormat::Color(PixelFormat::Layout::BGRA, DataType::UnsignedInt8, PixelFormat::Encoding::Srgb);
                 default: return PixelFormat::Undefined();

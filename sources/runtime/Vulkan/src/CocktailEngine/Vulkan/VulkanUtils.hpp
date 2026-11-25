@@ -14,6 +14,7 @@
 #include <CocktailEngine/Renderer/Texture/SamplerCreateInfo.hpp>
 #include <CocktailEngine/Renderer/Texture/TextureCreateInfo.hpp>
 #include <CocktailEngine/Renderer/Texture/TextureSwizzle.hpp>
+#include <CocktailEngine/Renderer/Texture/TextureViewCreateInfo.hpp>
 
 #include <CocktailEngine/Vulkan/Volk.hpp>
 
@@ -242,6 +243,13 @@ namespace Ck::Vulkan
      * \return
      */
     VkImageType ToVkType(Renderer::TextureType type);
+
+    /**
+     * \brief
+     * \param type
+     * \return
+     */
+    VkImageViewType ToVkType(Renderer::TextureViewType type);
 
     /**
      * \brief

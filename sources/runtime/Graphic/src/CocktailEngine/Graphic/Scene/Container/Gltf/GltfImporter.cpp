@@ -13,6 +13,14 @@ namespace Ck
 
     namespace
     {
+        void ToGltfImage(const SharedPtr<MipMaps>& mipMaps, tinygltf::Image& outImage)
+        {
+            outImage.as_is = true;
+            outImage.image.resize(sizeof(SharedPtr<MipMaps>));
+
+            new (outImage.image.data()) SharedPtr<MipMaps>(mipMaps);
+        }
+
         void ToGltfImage(const Image& inImage, tinygltf::Image& outImage)
         {
             PixelFormat format = PixelFormat::FromImageRawFormat(inImage.GetRawFormat(), inImage.GetGammaSpace());
@@ -27,9 +35,7 @@ namespace Ck
                 switch (channel->Length)
                 {
                     case 8: outImage.pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE; break;
-
                     case 16: outImage.pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT; break;
-
                     case 32: outImage.pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT; break;
                 }
             }
@@ -44,13 +50,12 @@ namespace Ck
                     switch (channel->Length)
                     {
                         case 8: outImage.pixel_type = TINYGLTF_COMPONENT_TYPE_BYTE; break;
-
                         case 16: outImage.pixel_type = TINYGLTF_COMPONENT_TYPE_SHORT; break;
-
                         case 32: outImage.pixel_type = TINYGLTF_COMPONENT_TYPE_INT; break;
                     }
                 }
             }
+
             outImage.bits = static_cast<int>(channel->Length);
 
             Extent2D<unsigned int> size = inImage.GetSize();
@@ -64,8 +69,9 @@ namespace Ck
         }
     }
 
-    GltfImporter::GltfImporter(ImageLoader* imageLoader) :
-        mImageLoader(imageLoader)
+    GltfImporter::GltfImporter(ImageLoader* imageLoader, MipMapsLoader* mipMapLoader) :
+        mImageLoader(imageLoader),
+        mMipMapLoader(mipMapLoader)
     {
         mLoader.SetImageLoader(GltfImporter::LoadImageData, this);
     }
@@ -126,21 +132,44 @@ namespace Ck
     {
         GltfImporter* self = static_cast<GltfImporter*>(userData);
 
-        SharedPtr<Image> image;
-        try
-        {
-            image = self->mImageLoader->LoadFromMemory(data, size);
-        }
-        catch (const std::exception& exception)
-        {
-            if (errors)
-                errors->append(exception.what());
-        }
+        AsciiStringView uri(gltfImage->uri.data(), gltfImage->uri.size());
 
-        if (!image)
-            return false;
+        if (uri.EndsWith(".dds"))
+        {
+            SharedPtr<MipMaps> mipMaps;
+            try
+            {
+                mipMaps = self->mMipMapLoader->LoadFromMemory(data, size);
+            }
+            catch (const std::exception& exception)
+            {
+                if (errors)
+                    errors->append(exception.what());
+            }
 
-        ToGltfImage(*image, *gltfImage);
+            if (!mipMaps)
+                return false;
+
+            ToGltfImage(mipMaps, *gltfImage);
+        }
+        else
+        {
+            SharedPtr<Image> image;
+            try
+            {
+                image = self->mImageLoader->LoadFromMemory(data, size);
+            }
+            catch (const std::exception& exception)
+            {
+                if (errors)
+                    errors->append(exception.what());
+            }
+
+            if (!image)
+                return false;
+
+            ToGltfImage(*image, *gltfImage);
+        }
 
         return true;
     }

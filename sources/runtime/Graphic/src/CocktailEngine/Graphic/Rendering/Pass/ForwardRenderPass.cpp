@@ -5,17 +5,17 @@ namespace Ck
 {
     ForwardRenderPass::ForwardRenderPass(const char* name, SharedPtr<MaterialProgramManager> materialProgramManager, RenderQueue::BlendingMode blendingMode) :
         mName(name),
-        mQueue(Move(materialProgramManager), blendingMode)
+        mQueue(Move(materialProgramManager), RenderPass::Mode::Default, blendingMode)
     {
         /// Nothing
     }
 
-    void ForwardRenderPass::Prepare(SceneView& sceneView, RecordDrawContext& /*drawContext*/)
+    void ForwardRenderPass::Prepare(SceneView& sceneView, RecordDrawContext& /*drawContext*/, const SceneRenderSettings& /*settings*/)
     {
         sceneView.AddToQueue(mQueue);
     }
 
-    void ForwardRenderPass::Execute(Renderer::CommandList& commandList, RecordDrawContext& drawContext)
+    void ForwardRenderPass::Execute(Renderer::CommandList& commandList, SceneView& /*sceneView*/, RecordDrawContext& drawContext, const SceneRenderSettings& /*settings*/)
     {
         commandList.BeginDebugLabel(mName, LinearColor::White);
         mQueue.Flush(commandList, drawContext);
