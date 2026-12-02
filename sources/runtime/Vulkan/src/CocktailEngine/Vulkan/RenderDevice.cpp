@@ -412,6 +412,10 @@ namespace Ck::Vulkan
             }
         }
 
+        VkPhysicalDeviceProperties properties;
+        vkGetPhysicalDeviceProperties(mPhysicalDevice, &properties);
+        CK_LOG(VulkanLogCategory, LogLevel::Info, CK_TEXT("Creating Vulkan RenderDevice using adapter %hs"), properties.deviceName);
+
         mQueueFamilyContext = MakeUnique<QueueFamilyContext>(mPhysicalDevice);
     }
 
