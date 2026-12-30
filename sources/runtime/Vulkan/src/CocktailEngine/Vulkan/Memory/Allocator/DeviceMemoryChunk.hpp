@@ -12,7 +12,7 @@ namespace Ck::Vulkan
      *
      * A DeviceMemoryChunk encapsulates a VkDeviceMemory allocation and manages
      * sub-allocations through DeviceMemoryBlock instances. It is responsible for
-     * allocating, tracking, and compacting memory blocks within the chunk.
+     * allocating, tracking, and merging memory blocks within the chunk.
      *
      * Chunks can be either general-purpose (supporting multiple sub-allocations)
      * or dedicated to a single resource (buffer or texture).
@@ -72,11 +72,13 @@ namespace Ck::Vulkan
         DeviceMemoryBlock* AllocateBlock(std::size_t alignment, std::size_t size);
 
         /**
-         * \brief Compacts the chunk by merging adjacent free blocks
+         * \brief Merges the adjacent free blocks of the chunk into single ones
          *
-         * Helps reduce fragmentation and improve future allocation success.
+         * Nothing is handed back to the driver and no live block moves: the chunk keeps its size
+         * and its allocations keep their offsets. What changes is the shape of the free space, so
+         * that an allocation too large for any one fragment can still be served from this chunk.
          */
-        void Compact();
+        void CoalesceFreeBlocks();
 
         /**
          * \brief Indicates whether the chunk is entirely free

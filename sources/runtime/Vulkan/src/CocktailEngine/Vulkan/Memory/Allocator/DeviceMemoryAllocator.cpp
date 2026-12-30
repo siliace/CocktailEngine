@@ -31,17 +31,16 @@ namespace Ck::Vulkan
          * rest of the system allocates and frees, so a stored value describes a state that no
          * longer holds.
          */
-        bool QueryMemoryProperties(const RenderDevice& renderDevice, VkPhysicalDeviceMemoryProperties2KHR& memoryProperties,
-                                   VkPhysicalDeviceMemoryBudgetPropertiesEXT& budgetProperties)
+        bool QueryMemoryProperties(RenderDevice* renderDevice, VkPhysicalDeviceMemoryProperties2KHR& memoryProperties, VkPhysicalDeviceMemoryBudgetPropertiesEXT& budgetProperties)
         {
-            if (!renderDevice.IsFeatureSupported(RenderDeviceFeature::MemoryBudget))
+            if (!renderDevice->IsFeatureSupported(RenderDeviceFeature::MemoryBudget))
                 return false;
 
             memoryProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2_KHR, nullptr };
             budgetProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT, nullptr };
             Chain(memoryProperties, budgetProperties);
 
-            vkGetPhysicalDeviceMemoryProperties2KHR(renderDevice.GetPhysicalDeviceHandle(), &memoryProperties);
+            vkGetPhysicalDeviceMemoryProperties2KHR(renderDevice->GetPhysicalDeviceHandle(), &memoryProperties);
 
             return true;
         }
@@ -153,21 +152,22 @@ namespace Ck::Vulkan
         return block;
     }
 
-    void DeviceMemoryAllocator::GarbageCollect(bool compact)
+    void DeviceMemoryAllocator::GarbageCollect(bool coalesce)
     {
         mChunks.RemoveIf([&](Ptr<DeviceMemoryChunk> chunk) {
             return chunk->IsFree();
         });
 
-        // Compaction pays for itself once a heap is over budget, whatever the caller asked for:
-        // what the driver does instead is move the excess to host memory, silently.
-        if (!compact)
-            compact = IsAnyHeapOverBudget();
+        // Merging frees nothing, so it cannot bring a heap back under its budget. What it does is
+        // keep the allocator from growing, a chunk whose free space is in one piece serving what
+        // its fragments could not. Over budget, that is the only lever still available.
+        if (!coalesce)
+            coalesce = IsAnyHeapOverBudget();
 
-        if (compact)
+        if (coalesce)
         {
             mChunks.ForEach([](Ptr<DeviceMemoryChunk> chunk) {
-                chunk->Compact();
+                chunk->CoalesceFreeBlocks();
             });
         }
     }
@@ -178,7 +178,7 @@ namespace Ck::Vulkan
 
         VkPhysicalDeviceMemoryProperties2KHR memoryProperties;
         VkPhysicalDeviceMemoryBudgetPropertiesEXT budgetProperties;
-        if (!QueryMemoryProperties(*mRenderDevice, memoryProperties, budgetProperties))
+        if (!QueryMemoryProperties(mRenderDevice, memoryProperties, budgetProperties))
             return heapBudget;
 
         assert(memoryTypeIndex < memoryProperties.memoryProperties.memoryTypeCount);
@@ -196,7 +196,7 @@ namespace Ck::Vulkan
     {
         VkPhysicalDeviceMemoryProperties2KHR memoryProperties;
         VkPhysicalDeviceMemoryBudgetPropertiesEXT budgetProperties;
-        if (!QueryMemoryProperties(*mRenderDevice, memoryProperties, budgetProperties))
+        if (!QueryMemoryProperties(mRenderDevice, memoryProperties, budgetProperties))
             return false;
 
         for (unsigned int i = 0; i < memoryProperties.memoryProperties.memoryHeapCount; i++)
@@ -314,8 +314,10 @@ namespace Ck::Vulkan
         std::size_t wantedChunkSize = std::max<std::size_t>(memoryRequirements.size, mDefaultChunkSize);
         if (budget.Known && budget.GetAvailable() < wantedChunkSize)
         {
-            // Reclaiming what is already held is cheaper than a chunk the heap cannot hold, which
-            // most drivers accept and then back with host memory instead of failing.
+            // Two things are attempted before asking the heap for more. Releasing the chunks that
+            // became free returns whatever they held, which is what the budget is read again for
+            // below. Merging what is left makes the retry worth attempting: a chunk unable to
+            // serve this allocation out of one fragment may be able to out of several merged.
             GarbageCollect(true);
 
             if (DeviceMemoryBlock* block = FindBlock(priority, memoryRequirements, memoryTypeIndex))

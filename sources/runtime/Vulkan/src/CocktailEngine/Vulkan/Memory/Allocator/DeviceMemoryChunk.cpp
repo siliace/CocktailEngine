@@ -84,7 +84,7 @@ namespace Ck::Vulkan
             .GetOr(nullptr);
     }
 
-    void DeviceMemoryChunk::Compact()
+    void DeviceMemoryChunk::CoalesceFreeBlocks()
     {
         for (unsigned int i = 0; i < mBlocks.GetSize();)
         {

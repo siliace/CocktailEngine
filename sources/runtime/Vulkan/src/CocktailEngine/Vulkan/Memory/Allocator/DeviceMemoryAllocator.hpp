@@ -63,15 +63,18 @@ namespace Ck::Vulkan
         /**
          * \brief Performs garbage collection on memory chunks
          *
-         * Frees unused chunks and optionally compacts remaining ones to reduce fragmentation.
+         * Releases every chunk that no longer holds a live block, then optionally merges the
+         * adjacent free blocks of the chunks that remain.
          *
-         * Compaction is also performed when \p compact is false but a heap is over its budget:
-         * the alternative is letting the driver move the excess to host memory, which is far more
-         * expensive than compacting and is never reported.
+         * Only the release hands memory back to the driver. Merging hands back none: it widens the
+         * free blocks a chunk already holds, so that an allocation no single fragment could take is
+         * served from there rather than from a new chunk. It is forced when a heap is over its
+         * budget for that reason, nothing being returnable at that point, while the allocations
+         * that follow can still be kept from making it worse.
          *
-         * \param compact If true, attempts to compact memory by merging free blocks
+         * \param coalesce True to merge the adjacent free blocks of the surviving chunks
          */
-        void GarbageCollect(bool compact);
+        void GarbageCollect(bool coalesce);
 
     private:
 
