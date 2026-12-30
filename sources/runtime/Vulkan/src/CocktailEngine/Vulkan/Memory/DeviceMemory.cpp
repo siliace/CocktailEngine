@@ -35,7 +35,13 @@ namespace Ck::Vulkan
             allocateInfo.memoryTypeIndex = createInfo.MemoryTypeIndex;
         }
 
-        COCKTAIL_VK_CHECK(vkAllocateMemory(mRenderDevice->GetHandle(), &allocateInfo, mAllocationCallbacks, &mHandle));
+        // Deliberately not COCKTAIL_VK_CHECK: that macro only looks at the result in debug builds,
+        // and a heap refusing an allocation is something correct code meets in any build. The
+        // allocator answers a refusal by reclaiming and falling back, which it can only do if the
+        // result reaches it whatever the configuration.
+        const VkResult result = vkAllocateMemory(mRenderDevice->GetHandle(), &allocateInfo, mAllocationCallbacks, &mHandle);
+        if (result != VK_SUCCESS)
+            throw ApiException(result);
     }
 
     DeviceMemory::~DeviceMemory()

@@ -33,12 +33,12 @@ namespace Ck::Vulkan
         /**
          * \brief
          */
-        const AbstractTexture* TextureResource;
+        const AbstractTexture* TextureResource = nullptr;
 
         /**
          * \brief
          */
-        const Buffer* BufferResource;
+        const Buffer* BufferResource = nullptr;
     };
 } // namespace Ck::Vulkan
 

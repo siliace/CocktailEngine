@@ -2,6 +2,7 @@
 #define COCKTAILENGINE_VULKAN_MEMORY_ALLOCATOR_DEVICEMEMORYALLOCATOR_HPP
 
 #include <CocktailEngine/Vulkan/Memory/Allocator/DeviceMemoryChunk.hpp>
+#include <CocktailEngine/Vulkan/VulkanUtils.hpp>
 
 namespace Ck::Vulkan
 {
@@ -134,6 +135,31 @@ namespace Ck::Vulkan
         };
 
         /**
+         * \brief Tells whether a result is a heap refusing an allocation rather than a misuse
+         *
+         * Only a refusal is worth reclaiming memory for and falling back on. Anything else is a
+         * defect in how the allocation was formed, which retrying would merely repeat.
+         *
+         * \param result The result returned by the failing allocation
+         *
+         * \return True when the allocation can be worth attempting differently
+         */
+        static bool IsAllocationRefused(VkResult result);
+
+        /**
+         * \brief Reports that a memory type refused an allocation and another will be tried
+         *
+         * The fallback keeps the resource working on memory the device reads more slowly, which
+         * nothing downstream can observe. Reporting it is what makes that cost attributable.
+         *
+         * \param refusedMemoryTypeIndex Memory type that refused the allocation
+         * \param fallbackMemoryTypeIndex Memory type about to be tried instead
+         * \param size Size of the refused allocation
+         * \param exception Exception carrying the result the heap answered with
+         */
+        static void ReportMemoryTypeFallback(unsigned int refusedMemoryTypeIndex, unsigned int fallbackMemoryTypeIndex, VkDeviceSize size, const ApiException& exception);
+
+        /**
          * \brief Queries the budget of the heap backing a memory type
          *
          * \param memoryTypeIndex Index of the memory type whose heap is queried
@@ -172,21 +198,127 @@ namespace Ck::Vulkan
         void GetTextureMemoryRequirements(const AbstractTexture& texture, VkMemoryRequirements& requirements, bool& dedicated) const;
 
         /**
-         * \brief Finds the memory type that serves a renderer memory type best
+         * \brief Collects the memory types able to serve a renderer memory type, best first
          *
          * A memory type is eligible when the resource accepts it and when it exposes every
-         * property its Renderer::MemoryType requires. Among the eligible ones, the type exposing
-         * the most of the properties that memory type merely prefers is chosen, so that hardware
-         * offering them is used for what it offers while hardware that does not is still served.
+         * property its Renderer::MemoryType requires. The eligible ones are ordered by how many of
+         * the properties that memory type merely prefers they expose, so that hardware offering
+         * them is used for what it offers while hardware that does not is still served.
+         *
+         * More than the first is reported because the first can still be refused by its heap, and
+         * the ones behind it remain correct, only slower.
          *
          * \param typeIndexMask Bitmask of the memory types the resource can be bound to
          * \param memoryType Desired memory usage type
+         * \param memoryTypeIndexes Output indexes of the eligible memory types, best first
          *
          * \throw RuntimeException When no memory type exposes the required properties
          *
-         * \return Index of the chosen memory type
+         * \return The number of indexes written to \p memoryTypeIndexes, never zero
          */
-        unsigned int FindMemoryTypeIndex(unsigned int typeIndexMask, Renderer::MemoryType memoryType) const;
+        unsigned int CollectMemoryTypeIndexes(unsigned int typeIndexMask, Renderer::MemoryType memoryType, StaticArray<unsigned int, VK_MAX_MEMORY_TYPES>& memoryTypeIndexes) const;
+
+        /**
+         * \brief Allocates memory for a resource, falling back when a memory type refuses it
+         *
+         * \tparam T Resource type (buffer or texture)
+         *
+         * \param resource The resource to allocate memory for
+         * \param memoryType Desired memory usage type
+         * \param priority Memory priority hint
+         * \param memoryRequirements Vulkan memory requirements
+         * \param dedicated Whether the resource needs a chunk of its own
+         *
+         * \return Pointer to the allocated memory block
+         */
+        template <typename T>
+        DeviceMemoryBlock* AllocateResourceMemory(const T* resource, Renderer::MemoryType memoryType, Renderer::MemoryPriority priority,
+                                                  const VkMemoryRequirements& memoryRequirements, bool dedicated)
+        {
+            StaticArray<unsigned int, VK_MAX_MEMORY_TYPES> memoryTypeIndexes;
+            const unsigned int count = CollectMemoryTypeIndexes(memoryRequirements.memoryTypeBits, memoryType, memoryTypeIndexes);
+
+            // Candidates are tried best first, and giving up on one is the whole point: a Unified
+            // resource that no longer fits the device-local window it would prefer is served from
+            // plain host memory rather than not served at all. The last candidate is tried outside
+            // the loop, so that a refusal with nothing left behind it reaches the caller.
+            for (unsigned int i = 0; i + 1 < count; i++)
+            {
+                try
+                {
+                    return AllocateFromMemoryType(resource, priority, memoryRequirements, memoryTypeIndexes[i], dedicated);
+                }
+                catch (const ApiException& exception)
+                {
+                    if (!IsAllocationRefused(exception.GetErrorCode()))
+                        throw;
+
+                    ReportMemoryTypeFallback(memoryTypeIndexes[i], memoryTypeIndexes[i + 1], memoryRequirements.size, exception);
+                }
+            }
+
+            return AllocateFromMemoryType(resource, priority, memoryRequirements, memoryTypeIndexes[count - 1], dedicated);
+        }
+
+        /**
+         * \brief Allocates memory for a resource from one given memory type
+         *
+         * \tparam T Resource type (buffer or texture)
+         *
+         * \param resource The resource to allocate memory for
+         * \param priority Memory priority hint
+         * \param memoryRequirements Vulkan memory requirements
+         * \param memoryTypeIndex Memory type to allocate from
+         * \param dedicated Whether the resource needs a chunk of its own
+         *
+         * \throw ApiException When the heap backing the memory type refuses the allocation
+         *
+         * \return Pointer to the allocated memory block
+         */
+        template <typename T>
+        DeviceMemoryBlock* AllocateFromMemoryType(const T* resource, Renderer::MemoryPriority priority, const VkMemoryRequirements& memoryRequirements,
+                                                  unsigned int memoryTypeIndex, bool dedicated)
+        {
+            if (dedicated)
+                return AllocateDedicatedBlock(resource, priority, memoryRequirements, memoryTypeIndex);
+
+            return AllocateBlock(priority, memoryRequirements, memoryTypeIndex);
+        }
+
+        /**
+         * \brief Creates a memory chunk, reclaiming and trying once more when a heap refuses it
+         *
+         * The arguments are taken by reference rather than forwarded because they are passed to
+         * the pool twice, once per attempt, which a forwarded argument would not survive.
+         *
+         * \tparam Args Types of the DeviceMemoryChunk constructor arguments
+         *
+         * \param args Arguments to construct the chunk with
+         *
+         * \throw ApiException When the heap refuses the allocation a second time
+         *
+         * \return The newly created chunk
+         */
+        template <typename... Args>
+        ObjectPoolUniquePtr<DeviceMemoryChunk> CreateChunk(const Args&... args)
+        {
+            try
+            {
+                return mChunkPool.Allocate(mRenderDevice, mBlockPool, args...);
+            }
+            catch (const ApiException& exception)
+            {
+                if (!IsAllocationRefused(exception.GetErrorCode()))
+                    throw;
+            }
+
+            // What the allocator holds and nobody uses is worth more to the heap than to us here.
+            // Only chunks that became entirely free go back, which is exactly what a heap that just
+            // refused an allocation has room for.
+            GarbageCollect(true);
+
+            return mChunkPool.Allocate(mRenderDevice, mBlockPool, args...);
+        }
 
         /**
          * \brief Allocates a dedicated memory block for a resource
@@ -207,7 +339,7 @@ namespace Ck::Vulkan
         DeviceMemoryBlock* AllocateDedicatedBlock(const T* resource, Renderer::MemoryPriority priority, const VkMemoryRequirements& memoryRequirements,
                                                   unsigned int memoryTypeIndex)
         {
-            auto chunk = mChunkPool.Allocate(mRenderDevice, mBlockPool, resource, priority, memoryRequirements.size, memoryTypeIndex);
+            auto chunk = CreateChunk(resource, priority, memoryRequirements.size, memoryTypeIndex);
             auto block = chunk->AllocateBlock(memoryRequirements.alignment, memoryRequirements.size);
 
             mChunks.Add(Move(chunk));

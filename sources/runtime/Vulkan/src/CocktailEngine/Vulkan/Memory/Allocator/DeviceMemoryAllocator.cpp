@@ -112,17 +112,7 @@ namespace Ck::Vulkan
         VkMemoryRequirements memoryRequirements;
         GetTextureMemoryRequirements(texture, memoryRequirements, dedicated);
 
-        unsigned int memoryTypeIndex = FindMemoryTypeIndex(memoryRequirements.memoryTypeBits, texture.GetMemoryType());
-
-        DeviceMemoryBlock* block;
-        if (dedicated)
-        {
-            block = AllocateDedicatedBlock(&texture, texture.GetPriority(), memoryRequirements, memoryTypeIndex);
-        }
-        else
-        {
-            block = AllocateBlock(texture.GetPriority(), memoryRequirements, memoryTypeIndex);
-        }
+        DeviceMemoryBlock* block = AllocateResourceMemory(&texture, texture.GetMemoryType(), texture.GetPriority(), memoryRequirements, dedicated);
 
         block->BindToTexture(*mRenderDevice, texture);
 
@@ -135,17 +125,7 @@ namespace Ck::Vulkan
         VkMemoryRequirements memoryRequirements;
         GetBufferMemoryRequirements(buffer, memoryRequirements, dedicated);
 
-        unsigned int memoryTypeIndex = FindMemoryTypeIndex(memoryRequirements.memoryTypeBits, buffer.GetMemoryType());
-
-        DeviceMemoryBlock* block;
-        if (dedicated)
-        {
-            block = AllocateDedicatedBlock(&buffer, buffer.GetPriority(), memoryRequirements, memoryTypeIndex);
-        }
-        else
-        {
-            block = AllocateBlock(buffer.GetPriority(), memoryRequirements, memoryTypeIndex);
-        }
+        DeviceMemoryBlock* block = AllocateResourceMemory(&buffer, buffer.GetMemoryType(), buffer.GetPriority(), memoryRequirements, dedicated);
 
         block->BindToBuffer(*mRenderDevice, buffer);
 
@@ -170,6 +150,28 @@ namespace Ck::Vulkan
                 chunk->CoalesceFreeBlocks();
             });
         }
+    }
+
+    bool DeviceMemoryAllocator::IsAllocationRefused(VkResult result)
+    {
+        switch (result)
+        {
+            // The heap, or the host memory the driver keeps its bookkeeping in, has no room left.
+            case VK_ERROR_OUT_OF_DEVICE_MEMORY:
+            case VK_ERROR_OUT_OF_HOST_MEMORY:
+
+            // maxMemoryAllocationCount reached, which releasing chunks is exactly what undoes.
+            case VK_ERROR_TOO_MANY_OBJECTS: return true;
+
+            default: return false;
+        }
+    }
+
+    void DeviceMemoryAllocator::ReportMemoryTypeFallback(unsigned int refusedMemoryTypeIndex, unsigned int fallbackMemoryTypeIndex, VkDeviceSize size,
+                                                         const ApiException& exception)
+    {
+        CK_LOG(VulkanLogCategory, LogLevel::Warning, CK_TEXT("Memory type %u refused %llu MiB (%s), falling back to memory type %u, which the device may read more slowly."),
+               refusedMemoryTypeIndex, size / (1024llu * 1024llu), exception.GetMessage(), fallbackMemoryTypeIndex);
     }
 
     DeviceMemoryAllocator::HeapBudget DeviceMemoryAllocator::QueryHeapBudget(unsigned int memoryTypeIndex) const
@@ -258,7 +260,8 @@ namespace Ck::Vulkan
         }
     }
 
-    unsigned int DeviceMemoryAllocator::FindMemoryTypeIndex(unsigned int typeIndexMask, Renderer::MemoryType memoryType) const
+    unsigned int DeviceMemoryAllocator::CollectMemoryTypeIndexes(unsigned int typeIndexMask, Renderer::MemoryType memoryType,
+                                                                 StaticArray<unsigned int, VK_MAX_MEMORY_TYPES>& memoryTypeIndexes) const
     {
         VkMemoryPropertyFlags required;
         VkMemoryPropertyFlags optional;
@@ -269,8 +272,8 @@ namespace Ck::Vulkan
         VkPhysicalDeviceMemoryProperties memoryProperties;
         vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memoryProperties);
 
-        Optional<unsigned int> bestIndex;
-        int bestScore = -1;
+        StaticArray<int, VK_MAX_MEMORY_TYPES> scores;
+        unsigned int count = 0;
 
         for (unsigned int i = 0; i < memoryProperties.memoryTypeCount; i++)
         {
@@ -282,22 +285,34 @@ namespace Ck::Vulkan
             if ((propertyFlags & required) != required)
                 continue;
 
-            // Vulkan orders memory types so that one exposing a subset of another's properties
-            // comes first. Keeping the first of an equal score therefore keeps the type carrying
-            // the least of what nothing asked for, which is what the device reads fastest.
-            int score = std::popcount(propertyFlags & optional);
-            if (score <= bestScore)
-                continue;
+            const int score = std::popcount(propertyFlags & optional);
 
-            bestIndex = Optional<unsigned int>::Of(i);
-            bestScore = score;
+            // Inserted by descending score, and among equal scores behind those already held.
+            // Vulkan lists a memory type before another whose properties are a superset, so
+            // keeping that order puts the type carrying the least of what nothing asked for first.
+            unsigned int position = count;
+            while (position > 0 && scores[position - 1] < score)
+            {
+                memoryTypeIndexes[position] = memoryTypeIndexes[position - 1];
+                scores[position] = scores[position - 1];
+                --position;
+            }
+
+            memoryTypeIndexes[position] = i;
+            scores[position] = score;
+            ++count;
         }
 
         // Falling back to an arbitrary memory type is what the required properties exist to
         // prevent: one that is not host visible leaves the chunk unmapped, and the write that
         // follows goes through a null pointer instead of failing here.
-        return bestIndex.GetOrThrow<RuntimeException>(
-            CK_TEXT("No memory type exposes the properties required by %s : 0x%08X required, memory types allowed by the resource 0x%08X"), memoryType, required, typeIndexMask);
+        if (count == 0)
+        {
+            throw RuntimeException(CK_TEXT("No memory type exposes the properties required by %s : 0x%08X required, memory types allowed by the resource 0x%08X"), memoryType,
+                                   required, typeIndexMask);
+        }
+
+        return count;
     }
 
     DeviceMemoryBlock* DeviceMemoryAllocator::AllocateBlock(Renderer::MemoryPriority priority, const VkMemoryRequirements& memoryRequirements, unsigned int memoryTypeIndex)
@@ -329,7 +344,7 @@ namespace Ck::Vulkan
         std::size_t chunkSize = ChooseChunkSize(memoryRequirements.size, budget);
         ReportBudgetPressure(memoryTypeIndex, budget, chunkSize);
 
-        ObjectPoolUniquePtr<DeviceMemoryChunk> chunk = mChunkPool.Allocate(mRenderDevice, mBlockPool, priority, chunkSize, memoryTypeIndex);
+        ObjectPoolUniquePtr<DeviceMemoryChunk> chunk = CreateChunk(priority, chunkSize, memoryTypeIndex);
         DeviceMemoryBlock* block = chunk->AllocateBlock(memoryRequirements.alignment, memoryRequirements.size);
 
         mChunks.Add(Move(chunk));
