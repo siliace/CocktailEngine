@@ -50,7 +50,19 @@ namespace Ck::Vulkan
                 return format;
             }
 
-            throw std::runtime_error("Failed to find compatible format for RenderSurface");
+            throw RuntimeException(CK_TEXT("Failed to find compatible format for RenderSurface"));
+        }
+
+        unsigned int ChooseBufferCount(const VkSurfaceCapabilitiesKHR& capabilities, unsigned int requestedBufferCount)
+        {
+            // A maxImageCount of 0 means that there is no limit besides memory, so fall back on the engine limit
+            unsigned int maxImageCount = capabilities.maxImageCount != 0 ? capabilities.maxImageCount : Swapchain::MaxSwapchainTexture;
+            maxImageCount = std::min(maxImageCount, Swapchain::MaxSwapchainTexture);
+
+            if (capabilities.minImageCount > maxImageCount)
+                throw RuntimeException(CK_TEXT("Surface requires more swapchain images than the engine supports"));
+
+            return std::clamp(requestedBufferCount, capabilities.minImageCount, maxImageCount);
         }
 
         Extent2D<unsigned int> ChooseSwapchainExtent(const Extent2D<unsigned int>& windowSize, const VkSurfaceCapabilitiesKHR& capabilities)
@@ -70,16 +82,18 @@ namespace Ck::Vulkan
                                              DisplayAlphaDepth alphaDepth, Renderer::ColorSpace colorSpace) :
         mRenderDevice(renderDevice),
         mSurface(surface),
+        mRequestedBufferCount(bufferCount),
+        mBufferCount(0),
         mSurfaceColorSpace(colorSpace)
     {
         VkPhysicalDevice physicalDevice = mRenderDevice->GetPhysicalDeviceHandle();
 
         VkBool32 supported;
         const QueueFamilyContext& queueFamilyContext = mRenderDevice->GetQueueFamilyContext();
-        COCKTAIL_VK_CHECK(
-            vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice, queueFamilyContext.GetFamily(Renderer::CommandQueueType::Graphic).GetIndex(), mSurface->GetHandle(), &supported));
+        unsigned int graphicQueueFamillyIndex = queueFamilyContext.GetFamily(Renderer::CommandQueueType::Graphic).GetIndex();
+        COCKTAIL_VK_CHECK(vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice, graphicQueueFamillyIndex, mSurface->GetHandle(), &supported));
         if (supported == VK_FALSE)
-            throw std::runtime_error("Surface not supported by physical device");
+            throw RuntimeException(CK_TEXT("Surface not supported by physical device"));
 
         unsigned int presentModeCount;
         vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, mSurface->GetHandle(), &presentModeCount, nullptr);
@@ -88,30 +102,60 @@ namespace Ck::Vulkan
         vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, mSurface->GetHandle(), &presentModeCount, mPresentModes.GetData());
 
         mSurfaceFormat = ChooseSurfaceFormat(physicalDevice, mSurface->GetHandle(), colorDepth, alphaDepth, mSurfaceColorSpace);
-
-        VkSurfaceCapabilitiesKHR surfaceCapabilities;
-        COCKTAIL_VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(mRenderDevice->GetPhysicalDeviceHandle(), mSurface->GetHandle(), &surfaceCapabilities));
-        mBufferCount = std::clamp(bufferCount, surfaceCapabilities.minImageCount, surfaceCapabilities.maxImageCount);
     }
 
-    SharedPtr<Swapchain> PresentationContext::CreateSwapchain(const Extent2D<unsigned int>& size, VkPresentModeKHR presentMode, Swapchain* old) const
+    SharedPtr<Swapchain> PresentationContext::CreateSwapchain(const Extent2D<unsigned int>& size, VkPresentModeKHR presentMode, Swapchain* old)
     {
         if (!IsPresentationModeSupported(presentMode))
-            throw std::invalid_argument("PresentMode not supported by the PresentationContext");
+            throw InvalidParameterException(CK_TEXT("PresentMode not supported by the PresentationContext"));
 
-        VkSurfaceCapabilitiesKHR surfaceCapabilities;
-        COCKTAIL_VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(mRenderDevice->GetPhysicalDeviceHandle(), mSurface->GetHandle(), &surfaceCapabilities));
+        // The valid range of the image extent is the one of the capabilities common to every present mode,
+        // while the valid range of the image count is the one of the capabilities of the present mode the
+        // swapchain is created with
+        VkSurfaceCapabilitiesKHR surfaceCapabilities = GetSurfaceCapabilities();
+        VkSurfaceCapabilitiesKHR presentModeCapabilities = GetSurfaceCapabilities(presentMode);
 
         SwapchainCreateInfo createInfo;
         createInfo.Surface = mSurface;
-        createInfo.MinImageCount = mBufferCount;
+        createInfo.MinImageCount = ChooseBufferCount(presentModeCapabilities, mRequestedBufferCount);
         createInfo.Format = mSurfaceFormat;
         createInfo.ColorSpace = mSurfaceColorSpace;
         createInfo.Size = ChooseSwapchainExtent(size, surfaceCapabilities);
         createInfo.PresentMode = presentMode;
         createInfo.Old = old;
 
-        return mRenderDevice->CreateSwapchain(createInfo);
+        SharedPtr<Swapchain> swapchain = mRenderDevice->CreateSwapchain(createInfo);
+        mBufferCount = swapchain->GetTextureCount();
+
+        return swapchain;
+    }
+
+    VkSurfaceCapabilitiesKHR PresentationContext::GetSurfaceCapabilities() const
+    {
+        VkSurfaceCapabilitiesKHR surfaceCapabilities;
+        COCKTAIL_VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(mRenderDevice->GetPhysicalDeviceHandle(), mSurface->GetHandle(), &surfaceCapabilities));
+
+        return surfaceCapabilities;
+    }
+
+    VkSurfaceCapabilitiesKHR PresentationContext::GetSurfaceCapabilities(VkPresentModeKHR presentMode) const
+    {
+        // Without VK_EXT_surface_maintenance1 the capabilities cannot be queried per present mode, the
+        // bounds returned by vkGetPhysicalDeviceSurfaceCapabilitiesKHR then apply to every present mode
+        if (!mRenderDevice->IsFeatureSupported(RenderDeviceFeature::SurfaceMaintenance1))
+            return GetSurfaceCapabilities();
+
+        VkSurfacePresentModeEXT surfacePresentMode{ VK_STRUCTURE_TYPE_SURFACE_PRESENT_MODE_EXT, nullptr };
+        surfacePresentMode.presentMode = presentMode;
+
+        VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR, nullptr };
+        surfaceInfo.surface = mSurface->GetHandle();
+        Chain(surfaceInfo, surfacePresentMode);
+
+        VkSurfaceCapabilities2KHR surfaceCapabilities{ VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR, nullptr };
+        COCKTAIL_VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilities2KHR(mRenderDevice->GetPhysicalDeviceHandle(), &surfaceInfo, &surfaceCapabilities));
+
+        return surfaceCapabilities.surfaceCapabilities;
     }
 
     bool PresentationContext::IsPresentationModeSupported(VkPresentModeKHR presentMode) const
@@ -127,6 +171,14 @@ namespace Ck::Vulkan
     Renderer::ColorSpace PresentationContext::GetSurfaceColorSpace() const
     {
         return mSurfaceColorSpace;
+    }
+
+    unsigned int PresentationContext::GetBufferCount(VkPresentModeKHR presentMode) const
+    {
+        if (!IsPresentationModeSupported(presentMode))
+            throw InvalidParameterException(CK_TEXT("PresentMode not supported by the PresentationContext"));
+
+        return ChooseBufferCount(GetSurfaceCapabilities(presentMode), mRequestedBufferCount);
     }
 
     unsigned int PresentationContext::GetBufferCount() const

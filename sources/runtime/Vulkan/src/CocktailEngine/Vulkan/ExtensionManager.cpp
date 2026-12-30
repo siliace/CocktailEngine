@@ -262,6 +262,20 @@ namespace Ck::Vulkan
         };
     };
 
+    template <>
+    struct FeatureRequirement<RenderDeviceFeature::SurfaceMaintenance1>
+    {
+        inline static unsigned int InstanceExtensionCount = 3;
+        inline static const AnsiChar* InstanceExtensions[] = {
+            VK_KHR_SURFACE_EXTENSION_NAME,
+            VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME,
+            VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME,
+        };
+
+        inline static unsigned int DeviceExtensionCount = 0;
+        inline static const AnsiChar** DeviceExtensions = nullptr;
+    };
+
     bool ExtensionManager::IsLayerSupported(const AnsiChar* layerName)
     {
         unsigned int propertyCount;
@@ -321,6 +335,7 @@ namespace Ck::Vulkan
             CASE_FEATURE(RenderDeviceFeature::ValidationCache)
             CASE_FEATURE(RenderDeviceFeature::PipelineCreationFeedback)
             CASE_FEATURE(RenderDeviceFeature::MemoryBudget)
+            CASE_FEATURE(RenderDeviceFeature::SurfaceMaintenance1)
         }
 #undef CASE_FEATURE
 
@@ -408,6 +423,7 @@ namespace Ck::Vulkan
             CASE_FEATURE(RenderDeviceFeature::ValidationCache)
             CASE_FEATURE(RenderDeviceFeature::PipelineCreationFeedback)
             CASE_FEATURE(RenderDeviceFeature::MemoryBudget)
+            CASE_FEATURE(RenderDeviceFeature::SurfaceMaintenance1)
         }
 #undef CASE_FEATURE
 

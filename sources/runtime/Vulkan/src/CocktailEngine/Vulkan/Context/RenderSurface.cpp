@@ -224,5 +224,10 @@ namespace Ck::Vulkan
 
             mFramebuffers[i] = mRenderDevice->CreateFramebuffer(mRenderPass, framebufferCreateInfo).StaticCast<Framebuffer>();
         }
+
+        // The new swapchain can hold less images than the one it replaces, the leftover framebuffers
+        // reference textures that no longer exist
+        for (unsigned int i = mSwapchain->GetTextureCount(); i < Swapchain::MaxSwapchainTexture; i++)
+            mFramebuffers[i] = nullptr;
     }
 }

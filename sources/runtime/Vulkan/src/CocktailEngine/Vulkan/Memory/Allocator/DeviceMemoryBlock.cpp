@@ -21,7 +21,14 @@ namespace Ck::Vulkan
 
     VkDeviceSize DeviceMemoryBlock::ComputeAllocationPadding(VkDeviceSize alignment) const
     {
-        return mOffset != 0 && alignment != 0 ? alignment - (mOffset % alignment) : 0;
+        if (alignment == 0)
+            return 0;
+
+        // The outer modulo is what an offset already on the alignment needs: the distance to the
+        // next multiple is a full alignment for it, where nothing has to be skipped at all. Vulkan
+        // sizes being mostly multiples of the alignment they come with, offsets stay on it as the
+        // chunk fills, so that is the common case rather than the corner one.
+        return (alignment - (mOffset % alignment)) % alignment;
     }
 
     void DeviceMemoryBlock::BindToBuffer(const RenderDevice& renderDevice, const Buffer& buffer) const

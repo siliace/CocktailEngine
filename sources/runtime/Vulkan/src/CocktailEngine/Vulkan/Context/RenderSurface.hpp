@@ -9,6 +9,7 @@
 
 #include <CocktailEngine/Vulkan/Command/Fence.hpp>
 #include <CocktailEngine/Vulkan/Context/PresentationContext.hpp>
+#include <CocktailEngine/Vulkan/Context/Swapchain.hpp>
 #include <CocktailEngine/Vulkan/Framebuffer/Framebuffer.hpp>
 #include <CocktailEngine/Vulkan/Semaphore.hpp>
 
@@ -139,7 +140,7 @@ namespace Ck::Vulkan
         UniquePtr<PresentationContext> mPresentationContext;
         SharedPtr<RenderPass> mRenderPass;
         SharedPtr<Swapchain> mSwapchain;
-        SharedPtr<Framebuffer> mFramebuffers[Framebuffer::MaxColorAttachmentCount];
+        SharedPtr<Framebuffer> mFramebuffers[Swapchain::MaxSwapchainTexture];
         bool mVSyncEnable;
     };
 }

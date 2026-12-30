@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <CocktailEngine/Vulkan/Context/RenderSurface.hpp>
 #include <CocktailEngine/Vulkan/Context/Swapchain.hpp>
 #include <CocktailEngine/Vulkan/RenderDevice.hpp>
@@ -57,27 +59,33 @@ namespace Ck::Vulkan
         unsigned int swapchainImageCount;
         COCKTAIL_VK_CHECK(vkGetSwapchainImagesKHR(mRenderDevice->GetHandle(), mHandle, &swapchainImageCount, nullptr));
 
+        // The driver is free to create more images than requested, and every one of them can be returned by
+        // vkAcquireNextImageKHR, so there is no way to work with a subset of them
+        if (swapchainImageCount > MaxSwapchainTexture)
+        {
+            vkDestroySwapchainKHR(mRenderDevice->GetHandle(), mHandle, mAllocationCallbacks);
+            mHandle = VK_NULL_HANDLE;
+
+            throw std::runtime_error("Swapchain has been created with more images than the engine supports");
+        }
+
         VkImage swapchainImages[MaxSwapchainTexture];
         COCKTAIL_VK_CHECK(vkGetSwapchainImagesKHR(mRenderDevice->GetHandle(), mHandle, &swapchainImageCount, swapchainImages));
 
-        if (old)
-        {
-            if (swapchainImageCount != old->GetTextureCount())
-                throw std::runtime_error("Swapchain has been recreated with a different image number");
+        // The image count bounds of a surface can change with the present mode, so the new swapchain does
+        // not necessarily hold as many images as the one it replaces. Textures of the previous swapchain
+        // are recycled as far as they go, the remaining ones are created from scratch.
+        const unsigned int recycledTextureCount = old ? std::min(swapchainImageCount, old->GetTextureCount()) : 0;
 
-            mTextureCount = old->GetTextureCount();
-            for (unsigned int i = 0; i < mTextureCount; i++)
-            {
-                mTextures[i] = Move(old->mTextures[i]);
-                mTextures[i]->Recycle(createInfo.Format, createInfo.Size, swapchainImages[i]);
-            }
-        }
-        else
+        mTextureCount = swapchainImageCount;
+        for (unsigned int i = 0; i < recycledTextureCount; i++)
         {
-            mTextureCount = swapchainImageCount;
-            for (unsigned int i = 0; i < mTextureCount; i++)
-                mTextures[i] = MakeShared<SwapchainTexture>(mRenderDevice, createInfo.Format, createInfo.Size, swapchainImages[i]);
+            mTextures[i] = Move(old->mTextures[i]);
+            mTextures[i]->Recycle(createInfo.Format, createInfo.Size, swapchainImages[i]);
         }
+
+        for (unsigned int i = recycledTextureCount; i < mTextureCount; i++)
+            mTextures[i] = MakeShared<SwapchainTexture>(mRenderDevice, createInfo.Format, createInfo.Size, swapchainImages[i]);
 
         mSize = createInfo.Size;
     }

@@ -41,7 +41,7 @@ namespace Ck::Vulkan
          * \param old
          * \return
          */
-        SharedPtr<Swapchain> CreateSwapchain(const Extent2D<unsigned int>& size, VkPresentModeKHR presentMode, Swapchain* old) const;
+        SharedPtr<Swapchain> CreateSwapchain(const Extent2D<unsigned int>& size, VkPresentModeKHR presentMode, Swapchain* old);
 
         /**
          * \brief
@@ -63,15 +63,41 @@ namespace Ck::Vulkan
         Renderer::ColorSpace GetSurfaceColorSpace() const;
 
         /**
-         * \brief
-         * \return
+         * \brief Compute the number of swapchain images that would be used with a given present mode
+         * The surface image count bounds can differ from one present mode to another, so this can
+         * return a different value than the one requested at construction, and than the value
+         * returned for another present mode.
+         * \param presentMode The present mode to resolve the image count for
+         * \return The number of swapchain images
+         */
+        unsigned int GetBufferCount(VkPresentModeKHR presentMode) const;
+
+        /**
+         * \brief Get the number of images of the last swapchain created by this context
+         * \return The number of swapchain images
          */
         unsigned int GetBufferCount() const;
 
     private:
 
+        /**
+         * \brief Query the surface capabilities that apply to every present mode
+         * \return The surface capabilities
+         */
+        VkSurfaceCapabilitiesKHR GetSurfaceCapabilities() const;
+
+        /**
+         * \brief Query the surface capabilities for a given present mode
+         * When the RenderDeviceFeature::SurfaceMaintenance1 feature is unsupported, the present
+         * mode is ignored and the capabilities common to every present mode are returned instead.
+         * \param presentMode The present mode to query the capabilities for, which must be supported
+         * \return The surface capabilities
+         */
+        VkSurfaceCapabilitiesKHR GetSurfaceCapabilities(VkPresentModeKHR presentMode) const;
+
         RenderDevice* mRenderDevice;
         RenderSurface* mSurface;
+        unsigned int mRequestedBufferCount;
         unsigned int mBufferCount;
         PixelFormat mSurfaceFormat;
         Renderer::ColorSpace mSurfaceColorSpace;

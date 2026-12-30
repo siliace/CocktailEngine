@@ -169,12 +169,19 @@ namespace Ck::Vulkan
         void GetTextureMemoryRequirements(const AbstractTexture& texture, VkMemoryRequirements& requirements, bool& dedicated) const;
 
         /**
-         * \brief Finds a compatible Vulkan memory type index
+         * \brief Finds the memory type that serves a renderer memory type best
          *
-         * \param typeIndexMask Bitmask of supported memory types from Vulkan
+         * A memory type is eligible when the resource accepts it and when it exposes every
+         * property its Renderer::MemoryType requires. Among the eligible ones, the type exposing
+         * the most of the properties that memory type merely prefers is chosen, so that hardware
+         * offering them is used for what it offers while hardware that does not is still served.
+         *
+         * \param typeIndexMask Bitmask of the memory types the resource can be bound to
          * \param memoryType Desired memory usage type
          *
-         * \return Index of a suitable memory type
+         * \throw RuntimeException When no memory type exposes the required properties
+         *
+         * \return Index of the chosen memory type
          */
         unsigned int FindMemoryTypeIndex(unsigned int typeIndexMask, Renderer::MemoryType memoryType) const;
 

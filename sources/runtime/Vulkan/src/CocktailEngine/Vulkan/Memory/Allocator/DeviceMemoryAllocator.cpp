@@ -1,5 +1,7 @@
+#include <bit>
 #include <cassert>
 
+#include <CocktailEngine/Core/Exception.hpp>
 #include <CocktailEngine/Core/Log/Log.hpp>
 #include <CocktailEngine/Core/Memory/Ptr.hpp>
 
@@ -42,6 +44,54 @@ namespace Ck::Vulkan
             vkGetPhysicalDeviceMemoryProperties2KHR(renderDevice.GetPhysicalDeviceHandle(), &memoryProperties);
 
             return true;
+        }
+
+        /**
+         * \brief Retrieves the Vulkan memory properties a renderer memory type asks for
+         *
+         * Answering in two sets is what lets one memory type describe hardware it cannot make
+         * assumptions about: what the resource is unable to work without, and what merely makes it
+         * faster wherever the hardware happens to offer it.
+         *
+         * Renderer::MemoryType::Unified is the case this exists for. It has to be mappable, and it
+         * is device local only on hardware that shares its memory with the host or exposes its
+         * whole VRAM through a resizable BAR. Asking for both would leave a discrete GPU without a
+         * single eligible memory type.
+         *
+         * Both outputs are assigned unconditionally, so neither has to be initialized beforehand.
+         *
+         * \param memoryType The memory type to translate
+         * \param required Output properties a memory type has to expose, all of them, to be a candidate
+         * \param optional Output properties that rank one candidate above another, none being mandatory
+         */
+        void GetMemoryTypeProperties(Renderer::MemoryType memoryType, VkMemoryPropertyFlags& required, VkMemoryPropertyFlags& optional)
+        {
+            required = 0;
+            optional = 0;
+
+            switch (memoryType)
+            {
+                // Uploaded once through a staging buffer, then read by the device for the rest of
+                // its life: nothing the host does afterwards justifies leaving device memory.
+                case Renderer::MemoryType::Static: required = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT; break;
+
+                // Written by the host and copied to its device-local destination, so the device
+                // reads it once. Being device local itself would spend VRAM on a transit area.
+                case Renderer::MemoryType::Dynamic: required = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT; break;
+
+                // Written by the host and read by the device straight from there, which is the
+                // point of the type and makes mapping non-negotiable. Being device local on top
+                // saves the device a read over PCIe and is taken wherever it is offered.
+                case Renderer::MemoryType::Unified:
+                    required = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+                    optional = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+                    break;
+            }
+
+            // A memory type left out of the switch would come back requiring nothing, which makes
+            // every memory type of the device eligible and the first one win. The switch carries no
+            // default so that -Wswitch keeps reporting the omission where it can be fixed.
+            assert(required != 0);
         }
     }
 
@@ -210,35 +260,44 @@ namespace Ck::Vulkan
 
     unsigned int DeviceMemoryAllocator::FindMemoryTypeIndex(unsigned int typeIndexMask, Renderer::MemoryType memoryType) const
     {
+        VkMemoryPropertyFlags required;
+        VkMemoryPropertyFlags optional;
+        GetMemoryTypeProperties(memoryType, required, optional);
+
         VkPhysicalDevice physicalDevice = mRenderDevice->GetPhysicalDeviceHandle();
-
-        VkMemoryPropertyFlags memoryTypeProperties = 0;
-        switch (memoryType)
-        {
-            case Renderer::MemoryType::Static: memoryTypeProperties |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT; break;
-
-            case Renderer::MemoryType::Dynamic: memoryTypeProperties |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT; break;
-
-            case Renderer::MemoryType::Unified:
-                memoryTypeProperties |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-                memoryTypeProperties |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-                break;
-        }
 
         VkPhysicalDeviceMemoryProperties memoryProperties;
         vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memoryProperties);
+
+        Optional<unsigned int> bestIndex;
+        int bestScore = -1;
+
         for (unsigned int i = 0; i < memoryProperties.memoryTypeCount; i++)
         {
             if (!(typeIndexMask & Bit(i)))
                 continue;
 
-            if (memoryProperties.memoryTypes[i].propertyFlags != memoryTypeProperties)
+            const VkMemoryPropertyFlags propertyFlags = memoryProperties.memoryTypes[i].propertyFlags;
+
+            if ((propertyFlags & required) != required)
                 continue;
 
-            return i;
+            // Vulkan orders memory types so that one exposing a subset of another's properties
+            // comes first. Keeping the first of an equal score therefore keeps the type carrying
+            // the least of what nothing asked for, which is what the device reads fastest.
+            int score = std::popcount(propertyFlags & optional);
+            if (score <= bestScore)
+                continue;
+
+            bestIndex = Optional<unsigned int>::Of(i);
+            bestScore = score;
         }
 
-        return 0;
+        // Falling back to an arbitrary memory type is what the required properties exist to
+        // prevent: one that is not host visible leaves the chunk unmapped, and the write that
+        // follows goes through a null pointer instead of failing here.
+        return bestIndex.GetOrThrow<RuntimeException>(
+            CK_TEXT("No memory type exposes the properties required by %s : 0x%08X required, memory types allowed by the resource 0x%08X"), memoryType, required, typeIndexMask);
     }
 
     DeviceMemoryBlock* DeviceMemoryAllocator::AllocateBlock(Renderer::MemoryPriority priority, const VkMemoryRequirements& memoryRequirements, unsigned int memoryTypeIndex)
@@ -252,7 +311,7 @@ namespace Ck::Vulkan
         // cost of the query is negligible next to the vkAllocateMemory it guards.
         HeapBudget budget = QueryHeapBudget(memoryTypeIndex);
 
-        const std::size_t wantedChunkSize = std::max<std::size_t>(memoryRequirements.size, mDefaultChunkSize);
+        std::size_t wantedChunkSize = std::max<std::size_t>(memoryRequirements.size, mDefaultChunkSize);
         if (budget.Known && budget.GetAvailable() < wantedChunkSize)
         {
             // Reclaiming what is already held is cheaper than a chunk the heap cannot hold, which
@@ -265,7 +324,7 @@ namespace Ck::Vulkan
             budget = QueryHeapBudget(memoryTypeIndex);
         }
 
-        const std::size_t chunkSize = ChooseChunkSize(memoryRequirements.size, budget);
+        std::size_t chunkSize = ChooseChunkSize(memoryRequirements.size, budget);
         ReportBudgetPressure(memoryTypeIndex, budget, chunkSize);
 
         ObjectPoolUniquePtr<DeviceMemoryChunk> chunk = mChunkPool.Allocate(mRenderDevice, mBlockPool, priority, chunkSize, memoryTypeIndex);

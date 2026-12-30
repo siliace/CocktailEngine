@@ -21,6 +21,7 @@ namespace Ck::Vulkan
         PipelineCreationFeedback,
         MemoryBudget,
         WideLine,
+        SurfaceMaintenance1,
     };
 
     class ExtensionManager
